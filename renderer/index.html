@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.google.com;" />
+  <title>mitienda</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">mitienda</div>
+    <nav id="menu" class="menu"></nav>
+    <div id="estado" class="estado">Sin conexión</div>
+  </header>
+
+  <main id="vista" class="vista"></main>
+
+  <footer class="statusbar">
+    <span id="status-fecha"></span>
+    <span>Moneda: COP</span>
+  </footer>
+
+  <script src="dist/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "mitienda",
+  "version": "0.1.0",
+  "description": "Inventario y punto de venta con sincronización en la nube",
+  "main": "main.js",
+  "scripts": {
+    "build": "esbuild renderer/app.js --bundle --format=iife --outfile=renderer/dist/app.js",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win"
+  },
+  "dependencies": {
+    "firebase": "^11.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0",
+    "esbuild": "^0.24.0"
+  }
+}
