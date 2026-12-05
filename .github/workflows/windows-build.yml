@@ -1,9 +1,16 @@
 name: Build Windows installer
 
+# Cada subida a main genera el instalador como prueba (descargable en Actions).
+# Cada etiqueta v* (por ejemplo v0.1.1) publica una versión en GitHub Releases,
+# que es la que las PC descargan para actualizarse solas.
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -21,10 +28,18 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build installer
+      - name: Build installer (prueba)
+        if: github.ref_type != 'tag'
         run: npm run dist
 
+      - name: Build and publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run release
+
       - name: Upload installer
+        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: mitienda-windows-installer

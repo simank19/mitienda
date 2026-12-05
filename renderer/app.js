@@ -10,6 +10,8 @@ import { renderCorte } from "./vistas/corte.js";
 import { renderReportes } from "./vistas/reportes.js";
 import { pedirLogin } from "./login.js";
 import { iniciarConfig, respaldoDiarioSiCorresponde } from "./config.js";
+import { pedirEfectivoInicial } from "./turno.js";
+import { sesionLista } from "./firebase.js";
 
 // Teclas de función en el mismo orden del punto de venta de referencia.
 const MODULOS = [
@@ -76,12 +78,15 @@ async function cerrarTurno(salir) {
 async function iniciarSesion() {
   const c = await pedirLogin();
   sesion.textContent = `Cajero: ${c.nombre}`;
+  await pedirEfectivoInicial(c);
   await respaldoDiarioSiCorresponde().catch((err) => console.warn("Respaldo diario:", err));
   activar(0);
 }
 
 // ---- Módulos ----
+let moduloActual = 0;
 function activar(indice) {
+  moduloActual = indice;
   window.__f12 = null; // solo Ventas usa F12
   window.__unsubVista?.();
   window.__unsubVista = null;
@@ -98,12 +103,26 @@ MODULOS.forEach((m, i) => {
   menu.appendChild(b);
 });
 
+// F11 y F12 abren el cobro (desde cualquier pantalla, lleva a Ventas si hace falta).
+function cobrarDesdeTecla() {
+  if (!window.__f12) activar(0);
+  window.__f12?.();
+}
+[["F11", "Cobrar"], ["F12", "Cobrar"]].forEach(([tecla, nombre]) => {
+  const b = document.createElement("button");
+  b.innerHTML = `<kbd>${tecla}</kbd>${nombre}`;
+  b.onclick = cobrarDesdeTecla;
+  menu.appendChild(b);
+});
+
 document.addEventListener("keydown", (e) => {
-  if (e.key === "F12") {
+  if (e.key === "F11" || e.key === "F12") {
     e.preventDefault();
-    window.__f12?.();
+    cobrarDesdeTecla();
     return;
   }
+  // En Ventas, F5 a F10 son de la venta (cambiar, pendiente, entradas, salidas, verificador, buscar).
+  if (moduloActual === 0 && /^F(5|6|7|8|9|10)$/.test(e.key)) return;
   const n = Number(e.key.replace("F", ""));
   if (/^F\d+$/.test(e.key) && n >= 1 && n <= MODULOS.length) {
     e.preventDefault();
@@ -126,5 +145,14 @@ function actualizarFecha() {
 actualizarFecha();
 setInterval(actualizarFecha, 30000);
 
-iniciarConfig();
-iniciarSesion(); // primero inicio de sesión del cajero; luego abre Ventas
+// Primero se inicia la sesión del equipo (lo exigen las reglas de Firestore),
+// luego la configuración y el inicio de sesión del cajero; al final abre Ventas.
+sesionLista
+  .then(() => {
+    iniciarConfig();
+    iniciarSesion();
+  })
+  .catch((err) => {
+    alert("No se pudo conectar con la nube de mitienda: " + err.message
+      + "\n\nRevisa la conexión a internet. La primera vez se necesita internet para vincular este equipo.");
+  });

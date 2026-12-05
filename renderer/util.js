@@ -69,3 +69,18 @@ export function rangoPeriodo(tipo, iso) {
   }
   return { desde: hoyISO(desde), hasta: hoyISO(hasta), etiqueta };
 }
+
+// Partes de una venta por forma de pago. Una venta mixta trae `pagos`; una venta simple no.
+export function porcionesPago(v) {
+  if (Array.isArray(v.pagos) && v.pagos.length) {
+    return v.pagos.map((p) => ({ metodo: p.metodo, medio: p.medio || "", monto: Number(p.monto) || 0 }));
+  }
+  return [{ metodo: v.metodo, medio: v.medio || "", monto: Number(v.total) || 0 }];
+}
+
+// Etiqueta de un pago para reportes y tickets.
+export function etiquetaPago(p) {
+  if (p.metodo === "transferencia" && p.medio) return `Transferencia · ${p.medio}`;
+  const nombres = { efectivo: "Efectivo", transferencia: "Transferencia", tarjeta: "Tarjeta", credito: "Crédito (fiado)", cheque: "Cheque", vales: "Vales de despensa" };
+  return nombres[p.metodo] || p.metodo;
+}

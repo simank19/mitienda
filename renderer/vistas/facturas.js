@@ -1,20 +1,32 @@
-import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { collection, onSnapshot, query, where, getDocs } from "firebase/firestore";
 import { db } from "../firebase.js";
-import { formatoCOP, hoyISO } from "../util.js";
+import { formatoCOP, hoyISO, porcionesPago, etiquetaPago } from "../util.js";
 import { htmlTicket } from "../ticket.js";
+import { exportarVentasExcel } from "./caja.js";
 
 export function renderFacturas(vista) {
   vista.innerHTML = `
-    <h2>Facturas (ventas)</h2>
+    <h2>Facturación</h2>
+    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" data-tab="ventas">Facturas por ventas</button>
+      <button class="btn sec" data-tab="globales">Facturas globales</button>
+      <button class="btn sec" data-tab="clientes">Clientes de facturación</button>
+    </div>
+    <div id="tabGlobales" hidden class="card"></div>
+    <div id="tabClientes" hidden class="card" style="overflow:auto"></div>
+    <div id="tabVentas">
     <div class="card" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">
       <label>Día<input type="date" id="dia" value="${hoyISO()}" /></label>
       <span id="resumen" style="color:var(--suave)"></span>
+      <span style="flex:1"></span>
+      <button class="btn sec" id="exportar">Exportar a Excel</button>
     </div>
     <div class="card" style="overflow:auto"><table>
       <thead><tr><th>Factura</th><th>Fecha y hora</th><th>Cliente</th><th>Cajero</th><th>Forma</th><th class="num">Total</th><th></th></tr></thead>
       <tbody id="tb"></tbody>
     </table></div>
-    <div class="card" id="detalle" hidden></div>`;
+    <div class="card" id="detalle" hidden></div>
+    </div>`;
 
   const dia = vista.querySelector("#dia");
   const tb = vista.querySelector("#tb");
@@ -46,6 +58,7 @@ export function renderFacturas(vista) {
   }
 
   dia.addEventListener("change", suscribir);
+  vista.querySelector("#exportar").addEventListener("click", () => exportarVentasExcel(ventas, "facturas"));
   tb.addEventListener("click", (e) => {
     const ver = e.target.closest("button[data-v]");
     const imp = e.target.closest("button[data-p]");
@@ -56,6 +69,44 @@ export function renderFacturas(vista) {
     }
     if (imp) imprimirTicket(ventas.find((x) => x.id === imp.dataset.p));
   });
+
+  // Pestañas de Facturación.
+  vista.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
+    vista.querySelectorAll("[data-tab]").forEach((x) => { x.className = x === b ? "btn" : "btn sec"; });
+    vista.querySelector("#tabVentas").hidden = b.dataset.tab !== "ventas";
+    vista.querySelector("#tabGlobales").hidden = b.dataset.tab !== "globales";
+    vista.querySelector("#tabClientes").hidden = b.dataset.tab !== "clientes";
+    if (b.dataset.tab === "globales") pintarGlobales();
+    if (b.dataset.tab === "clientes") cargarClientesFact();
+  }));
+
+  // Facturas globales: las ventas del día sin cliente se agrupan en una sola factura global.
+  function pintarGlobales() {
+    const sinCliente = ventas.filter((v) => !v.clienteId && !v.devuelta);
+    const total = sinCliente.reduce((s, v) => s + (v.total || 0), 0);
+    const impuesto = sinCliente.reduce((s, v) => s + (v.impuesto || 0), 0);
+    const formas = {};
+    sinCliente.forEach((v) => porcionesPago(v).forEach((p) => { const k = etiquetaPago(p); formas[k] = (formas[k] || 0) + p.monto; }));
+    vista.querySelector("#tabGlobales").innerHTML = `
+      <h3 style="margin-top:0">Factura global · ${esc(dia.value)}</h3>
+      <p style="color:var(--suave);font-size:13px">Agrupa las ventas del día sin cliente identificado (${sinCliente.length} ventas). La factura electrónica ante la DIAN requiere un proveedor tecnológico; esta pantalla es el resumen interno.</p>
+      <table><thead><tr><th>Forma de pago</th><th class="num">Total</th></tr></thead><tbody>
+        ${Object.entries(formas).map(([k, t]) => `<tr><td>${esc(k)}</td><td class="num">${formatoCOP(t)}</td></tr>`).join("") || `<tr><td colspan="2">Sin ventas sin cliente</td></tr>`}
+      </tbody></table>
+      <p><strong>Total global: ${formatoCOP(total)}</strong> · impuesto incluido ${formatoCOP(impuesto)}</p>`;
+  }
+
+  // Clientes de facturación: datos que pide la factura (cédula o NIT, dirección, correo).
+  async function cargarClientesFact() {
+    const snap = await getDocs(collection(db, "clientes"));
+    const lista = snap.docs.map((d) => d.data()).sort((a, b) => (a.nombre || "").localeCompare(b.nombre || ""));
+    vista.querySelector("#tabClientes").innerHTML = `
+      <h3 style="margin-top:0">Clientes de facturación</h3>
+      <table><thead><tr><th>Nombre</th><th>Cédula / NIT</th><th>Dirección</th><th>Ciudad</th><th>Correo</th></tr></thead><tbody>
+        ${lista.map((c) => `<tr><td>${esc(c.nombre)}</td><td>${esc(c.documento || "")}</td><td>${esc(c.domicilio1 || c.direccion || "")}</td><td>${esc(c.municipio || "")}</td><td>${esc(c.correo || "")}</td></tr>`).join("")
+          || `<tr><td colspan="5">Aún no hay clientes</td></tr>`}
+      </tbody></table>`;
+  }
 
   window.__unsubVista?.();
   window.__unsubVista = () => unsub?.();

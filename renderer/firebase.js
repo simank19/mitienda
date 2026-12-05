@@ -1,4 +1,5 @@
 import { initializeApp } from "firebase/app";
+import { getAuth, signInAnonymously } from "firebase/auth";
 import {
   initializeFirestore,
   persistentLocalCache,
@@ -25,3 +26,13 @@ export const firebaseApp = initializeApp(firebaseConfig);
 export const db = initializeFirestore(firebaseApp, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });
+
+// Cada equipo (PC o celular) inicia una sesión anónima. Las reglas de Firestore
+// solo permiten leer y escribir con sesión iniciada. Requiere activar el proveedor
+// "Anónimo" en Firebase Console > Authentication > Sign-in method.
+export const auth = getAuth(firebaseApp);
+// Si el equipo ya tiene sesión guardada, no necesita internet para arrancar.
+export const sesionLista = (async () => {
+  await auth.authStateReady();
+  if (!auth.currentUser) await signInAnonymously(auth);
+})();

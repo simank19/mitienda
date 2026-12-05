@@ -1,4 +1,6 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog } = require("electron");
+const { autoUpdater } = require("electron-updater");
+const { execFile } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 
@@ -34,6 +36,71 @@ ipcMain.handle("impresion:listar", async (evento) => {
 });
 
 // Imprime el ticket en la impresora elegida (sin diálogo) o muestra el diálogo si no hay ninguna.
+
+// Envía bytes en crudo a la cola de impresión de Windows (winspool). Sirve para el pulso del cajón ESC/POS.
+const SCRIPT_RAW_PRINT = [
+  "param([string]$Impresora, [string]$Archivo)",
+  "$src = @\"",
+  "using System;",
+  "using System.Runtime.InteropServices;",
+  "public class RawPrinterHelper {",
+  "  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]",
+  "  public class DOCINFOA {",
+  "    [MarshalAs(UnmanagedType.LPStr)] public string pDocName;",
+  "    [MarshalAs(UnmanagedType.LPStr)] public string pOutputFile;",
+  "    [MarshalAs(UnmanagedType.LPStr)] public string pDataType;",
+  "  }",
+  "  [DllImport(\"winspool.drv\", EntryPoint = \"OpenPrinterA\", SetLastError = true, CharSet = CharSet.Ansi)]",
+  "  public static extern bool OpenPrinter(string szPrinter, out IntPtr hPrinter, IntPtr pd);",
+  "  [DllImport(\"winspool.drv\", SetLastError = true)] public static extern bool ClosePrinter(IntPtr hPrinter);",
+  "  [DllImport(\"winspool.drv\", EntryPoint = \"StartDocPrinterA\", SetLastError = true, CharSet = CharSet.Ansi)]",
+  "  public static extern bool StartDocPrinter(IntPtr hPrinter, int level, [In, MarshalAs(UnmanagedType.LPStruct)] DOCINFOA di);",
+  "  [DllImport(\"winspool.drv\", SetLastError = true)] public static extern bool EndDocPrinter(IntPtr hPrinter);",
+  "  [DllImport(\"winspool.drv\", SetLastError = true)] public static extern bool StartPagePrinter(IntPtr hPrinter);",
+  "  [DllImport(\"winspool.drv\", SetLastError = true)] public static extern bool EndPagePrinter(IntPtr hPrinter);",
+  "  [DllImport(\"winspool.drv\", SetLastError = true)] public static extern bool WritePrinter(IntPtr hPrinter, IntPtr pBytes, int dwCount, out int dwWritten);",
+  "  public static bool SendBytes(string printerName, byte[] bytes) {",
+  "    IntPtr h; int written = 0;",
+  "    if (!OpenPrinter(printerName, out h, IntPtr.Zero)) return false;",
+  "    var di = new DOCINFOA { pDocName = \"mitienda\", pDataType = \"RAW\" };",
+  "    bool ok = false;",
+  "    if (StartDocPrinter(h, 1, di)) {",
+  "      if (StartPagePrinter(h)) {",
+  "        IntPtr p = Marshal.AllocCoTaskMem(bytes.Length);",
+  "        Marshal.Copy(bytes, 0, p, bytes.Length);",
+  "        ok = WritePrinter(h, p, bytes.Length, out written);",
+  "        Marshal.FreeCoTaskMem(p);",
+  "        EndPagePrinter(h);",
+  "      }",
+  "      EndDocPrinter(h);",
+  "    }",
+  "    ClosePrinter(h);",
+  "    return ok;",
+  "  }",
+  "}",
+  "\"@",
+  "Add-Type -TypeDefinition $src",
+  "$bytes = [System.IO.File]::ReadAllBytes($Archivo)",
+  "if ([RawPrinterHelper]::SendBytes($Impresora, $bytes)) { exit 0 } else { exit 1 }",
+].join("\r\n");
+
+// Abre el cajón de dinero: el pulso ESC p 0 25 250 sale por el puerto del cajón de la impresora.
+ipcMain.handle("impresion:cajon", (_evento, impresora) => new Promise((resolve, reject) => {
+  if (process.platform !== "win32") return reject(new Error("La apertura del cajón solo funciona en Windows."));
+  if (!impresora) return reject(new Error("Elige la impresora de tickets en Configuración."));
+  const dir = app.getPath("userData");
+  const ps1 = path.join(dir, "mitienda-impresion-raw.ps1");
+  const bin = path.join(dir, `cajon-${Date.now()}.bin`);
+  fs.writeFileSync(ps1, SCRIPT_RAW_PRINT, "utf8");
+  fs.writeFileSync(bin, Buffer.from([0x1b, 0x70, 0x00, 0x19, 0xfa]));
+  execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "-Impresora", impresora, "-Archivo", bin],
+    { windowsHide: true }, (err) => {
+      fs.rm(bin, () => {});
+      if (err) reject(new Error("No se pudo abrir el cajón. Revisa que la impresora esté encendida y conectada por USB."));
+      else resolve(true);
+    });
+}));
+
 ipcMain.handle("impresion:imprimir", (_evento, html, impresora, ancho) => new Promise((resolve, reject) => {
   const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
   w.webContents.once("did-fail-load", () => {
@@ -71,10 +138,34 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  return win;
+}
+
+// Actualizaciones: busca versiones nuevas en GitHub Releases al abrir y cada 4 horas.
+// Solo funciona en la app instalada (no al correr con npm start).
+function activarActualizaciones(win) {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.on("update-downloaded", async (info) => {
+    const r = await dialog.showMessageBox(win, {
+      type: "info",
+      buttons: ["Reiniciar ahora", "Después"],
+      defaultId: 0,
+      cancelId: 1,
+      message: `Hay una nueva versión de mitienda (${info.version}).`,
+      detail: "Se instalará al reiniciar la aplicación. Los datos quedan guardados en la nube.",
+    });
+    if (r.response === 0) autoUpdater.quitAndInstall();
+  });
+  autoUpdater.on("error", (err) => console.warn("Actualización:", err?.message));
+  const buscar = () => autoUpdater.checkForUpdates().catch((err) => console.warn("Actualización:", err?.message));
+  buscar();
+  setInterval(buscar, 4 * 60 * 60 * 1000);
 }
 
 app.whenReady().then(() => {
-  createWindow();
+  const win = createWindow();
+  activarActualizaciones(win);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

@@ -1,4 +1,4 @@
-import { formatoCOP } from "./util.js";
+import { formatoCOP, porcionesPago, etiquetaPago } from "./util.js";
 
 // HTML del ticket según la configuración de la tienda (logo, encabezado, ancho, pie).
 export function htmlTicket(v, cfg = {}) {
@@ -23,8 +23,9 @@ export function htmlTicket(v, cfg = {}) {
       <td class="r">${formatoCOP(i.importe)}</td></tr>`).join("")}</table>
     <hr>
     ${impuesto > 0 ? `<p class="r">${esc(cfg.impuestoNombre || "Impuesto")} incluido ${formatoCOP(impuesto)}</p>` : ""}
-    <p><strong>TOTAL ${formatoCOP(v.total)}</strong><br>${esc(v.metodo)}${v.medio ? " " + esc(v.medio) : ""}
-      ${v.metodo === "efectivo" ? `<br>Recibido ${formatoCOP(v.recibido)}<br>Cambio ${formatoCOP(v.cambio)}` : ""}</p>
+    <p><strong>TOTAL ${formatoCOP(v.total)}</strong><br>
+      ${porcionesPago(v).map((p) => `${esc(etiquetaPago(p))}: ${formatoCOP(p.monto)}`).join("<br>")}
+      ${v.cambio ? `<br>Cambio ${formatoCOP(v.cambio)}` : ""}</p>
     <p class="c">${esc(cfg.pie || "Gracias por su compra")}</p>
     </body></html>`;
 }

@@ -10,5 +10,6 @@ contextBridge.exposeInMainWorld("mitienda", {
   impresion: {
     listar: () => ipcRenderer.invoke("impresion:listar"),
     imprimir: (html, impresora, ancho) => ipcRenderer.invoke("impresion:imprimir", html, impresora, ancho),
+    cajon: (impresora) => ipcRenderer.invoke("impresion:cajon", impresora),
   },
 });

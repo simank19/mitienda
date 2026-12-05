@@ -1,10 +1,16 @@
 rules_version = '2';
-// Reglas TEMPORALES de desarrollo: permiten leer y escribir hasta el 31-ene-2027.
-// Antes de usar con datos reales, cambiar a reglas con inicio de sesión.
+// Reglas de mitienda: solo pueden leer o escribir los equipos con sesión iniciada.
+// Cada PC y cada celular inicia sesión anónima al abrir la app (renderer/firebase.js).
+// Requisito: en Firebase Console > Authentication > Sign-in method, activar "Anónimo".
+// Sin esa sesión, Firestore rechaza las lecturas y escrituras de la tienda.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function conSesion() {
+      return request.auth != null;
+    }
+
     match /{document=**} {
-      allow read, write: if request.time < timestamp.date(2027, 1, 31);
+      allow read, write: if conSesion();
     }
   }
 }

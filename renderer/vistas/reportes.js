@@ -1,50 +1,103 @@
 import { collection, getDocs, query, where } from "firebase/firestore";
 import Chart from "chart.js/auto";
 import { db } from "../firebase.js";
-import { formatoCOP, hoyISO, rangoPeriodo } from "../util.js";
+import { porcionesPago, etiquetaPago, formatoCOP, hoyISO, rangoPeriodo } from "../util.js";
 
-const PERIODOS = [
-  ["dia", "Día"], ["semana", "Semana"], ["mes", "Mes"],
-  ["trimestre", "Trimestre"], ["semestre", "Semestre"], ["anio", "Año"],
-];
+// Accesos rápidos de Eleventa: semana, mes, mes anterior, año; y periodo personalizado.
+function rangoRapido(clave) {
+  const hoy = hoyISO();
+  if (clave === "semana") return rangoPeriodo("semana", hoy);
+  if (clave === "mes") return rangoPeriodo("mes", hoy);
+  if (clave === "mesAnt") {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+    return rangoPeriodo("mes", hoyISO(d));
+  }
+  if (clave === "anio") return rangoPeriodo("anio", hoy);
+  return null;
+}
 
 export function renderReportes(vista) {
   vista.innerHTML = `
     <h2>Reportes</h2>
-    <div class="card" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">
-      <label>Período
-        <select id="periodo">${PERIODOS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
-      </label>
-      <label>Fecha de referencia<input type="date" id="fecha" value="${hoyISO()}" /></label>
-      <button class="btn" id="ver">Generar</button>
-      <span id="etiqueta" style="color:var(--suave)"></span>
+    <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn sec" data-r="semana">Semana actual</button>
+      <button class="btn sec" data-r="mes">Mes actual</button>
+      <button class="btn sec" data-r="mesAnt">Mes anterior</button>
+      <button class="btn sec" data-r="anio">Año actual</button>
+      <button class="btn sec" data-r="periodo">Periodo…</button>
+      <span id="perZona" hidden style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <select id="tipo">
+          <option value="dia">Día</option><option value="semana">Semana</option><option value="mes">Mes</option>
+          <option value="trimestre">Trimestre</option><option value="semestre">Semestre</option><option value="anio">Año</option>
+        </select>
+        <input type="date" id="fecha" value="${hoyISO()}" />
+        <button class="btn" id="verPer">Ver</button>
+      </span>
+      <span style="flex:1"></span>
     </div>
+    <div class="card" style="display:flex;gap:8px">
+      <button class="btn" id="tabVentas">Reporte de ventas</button>
+      <button class="btn sec" id="tabClientes">Ventas por cliente</button>
+    </div>
+    <div class="card"><h3 id="titulo" style="margin-top:0"></h3></div>
     <div class="resumen" id="resumen"></div>
-    <div class="ventas" style="grid-template-columns:1fr 1fr">
-      <div class="card"><h3 style="margin-top:0">Ventas por día</h3><canvas id="cVentas" height="200"></canvas></div>
-      <div class="card"><h3 style="margin-top:0">Forma de pago</h3><canvas id="cMetodos" height="200"></canvas></div>
+    <div id="vistaVentas">
+      <div class="ventas" style="grid-template-columns:1fr 1fr">
+        <div class="card"><h3 style="margin-top:0">Ventas por día</h3><canvas id="cVentas" height="200"></canvas></div>
+        <div class="card"><h3 style="margin-top:0">Forma de pago</h3><canvas id="cMetodos" height="200"></canvas></div>
+      </div>
+      <div class="card" style="overflow:auto"><h3 style="margin-top:0">Productos más vendidos</h3>
+        <table><thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Total</th><th class="num">Ganancia</th></tr></thead>
+        <tbody id="top"></tbody></table></div>
     </div>
-    <div class="card" style="overflow:auto"><h3 style="margin-top:0">Productos más vendidos</h3>
-      <table><thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Total</th><th class="num">Ganancia</th></tr></thead>
-      <tbody id="top"></tbody></table></div>`;
+    <div class="card" id="vistaClientes" hidden style="overflow:auto"><h3 style="margin-top:0">Ventas por cliente</h3>
+      <table><thead><tr><th>Cliente</th><th class="num">Compras</th><th class="num">Total</th></tr></thead><tbody id="tbClientes"></tbody></table>
+    </div>`;
 
-  const periodo = vista.querySelector("#periodo");
+  const perZona = vista.querySelector("#perZona");
+  const tipo = vista.querySelector("#tipo");
   const fecha = vista.querySelector("#fecha");
   const resumen = vista.querySelector("#resumen");
-  const etiqueta = vista.querySelector("#etiqueta");
+  const titulo = vista.querySelector("#titulo");
   const top = vista.querySelector("#top");
+  const tbClientes = vista.querySelector("#tbClientes");
   let charts = [];
+  let ventasPeriodo = [];
+  let etiquetaActual = "";
 
-  vista.querySelector("#ver").addEventListener("click", generar);
   window.__unsubVista?.();
   window.__unsubVista = () => charts.forEach((c) => c.destroy());
 
-  async function generar() {
-    const { desde, hasta, etiqueta: et } = rangoPeriodo(periodo.value, fecha.value);
-    etiqueta.textContent = `${et} (${desde} a ${hasta})`;
-    const snap = await getDocs(query(collection(db, "ventas"), where("dia", ">=", desde), where("dia", "<=", hasta)));
-    const ventas = snap.docs.map((d) => d.data());
+  vista.querySelectorAll("button[data-r]").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.r === "periodo") { perZona.hidden = false; return; }
+    perZona.hidden = true;
+    const r = rangoRapido(b.dataset.r);
+    generar(r.desde, r.hasta, r.etiqueta);
+  }));
+  vista.querySelector("#verPer").addEventListener("click", () => {
+    const r = rangoPeriodo(tipo.value, fecha.value);
+    generar(r.desde, r.hasta, r.etiqueta);
+  });
+  vista.querySelector("#tabVentas").addEventListener("click", () => mostrar("ventas"));
+  vista.querySelector("#tabClientes").addEventListener("click", () => mostrar("clientes"));
 
+  function mostrar(cual) {
+    vista.querySelector("#vistaVentas").hidden = cual !== "ventas";
+    vista.querySelector("#vistaClientes").hidden = cual !== "clientes";
+    vista.querySelector("#tabVentas").className = cual === "ventas" ? "btn" : "btn sec";
+    vista.querySelector("#tabClientes").className = cual === "clientes" ? "btn" : "btn sec";
+  }
+
+  async function generar(desde, hasta, etiqueta) {
+    etiquetaActual = etiqueta;
+    titulo.textContent = `Resumen de ventas · ${etiqueta} (${desde} a ${hasta})`;
+    const snap = await getDocs(query(collection(db, "ventas"), where("dia", ">=", desde), where("dia", "<=", hasta)));
+    ventasPeriodo = snap.docs.map((d) => d.data()).filter((v) => !v.devuelta);
+    pintar();
+  }
+
+  function pintar() {
+    const ventas = ventasPeriodo;
     const total = ventas.reduce((s, v) => s + (v.total || 0), 0);
     const ganancia = ventas.reduce((s, v) => s + (v.ganancia || 0), 0);
     const ticket = ventas.length ? total / ventas.length : 0;
@@ -55,19 +108,16 @@ export function renderReportes(vista) {
       <div class="card metrica"><div>Facturas</div><div class="valor">${ventas.length}</div></div>
       <div class="card metrica"><div>Ticket promedio</div><div class="valor">${formatoCOP(ticket)}</div></div>`;
 
-    // Serie por día
     const porDia = {};
     ventas.forEach((v) => (porDia[v.dia] = (porDia[v.dia] || 0) + (v.total || 0)));
     const dias = Object.keys(porDia).sort();
 
-    // Por forma de pago
     const porMetodo = {};
-    ventas.forEach((v) => {
-      const k = v.metodo === "transferencia" && v.medio ? `Transf. ${v.medio}` : v.metodo;
-      porMetodo[k] = (porMetodo[k] || 0) + (v.total || 0);
-    });
+    ventas.forEach((v) => porcionesPago(v).forEach((p) => {
+      const k = etiquetaPago(p);
+      porMetodo[k] = (porMetodo[k] || 0) + p.monto;
+    }));
 
-    // Productos más vendidos
     const prod = {};
     ventas.forEach((v) => (v.items || []).forEach((i) => {
       const p = (prod[i.descripcion] = prod[i.descripcion] || { c: 0, t: 0, g: 0 });
@@ -78,6 +128,17 @@ export function renderReportes(vista) {
     top.innerHTML = Object.entries(prod).sort((a, b) => b[1].t - a[1].t).slice(0, 15).map(([n, p]) =>
       `<tr><td>${esc(n)}</td><td class="num">${p.c}</td><td class="num">${formatoCOP(p.t)}</td><td class="num">${formatoCOP(p.g)}</td></tr>`).join("")
       || `<tr><td colspan="4">Sin ventas en el período</td></tr>`;
+
+    const clientes = {};
+    ventas.forEach((v) => {
+      const k = v.clienteNombre || "Público en general";
+      const c = (clientes[k] = clientes[k] || { n: 0, t: 0 });
+      c.n++;
+      c.t += v.total || 0;
+    });
+    tbClientes.innerHTML = Object.entries(clientes).sort((a, b) => b[1].t - a[1].t).map(([k, c]) =>
+      `<tr><td>${esc(k)}</td><td class="num">${c.n}</td><td class="num">${formatoCOP(c.t)}</td></tr>`).join("")
+      || `<tr><td colspan="3">Sin ventas en el período</td></tr>`;
 
     charts.forEach((c) => c.destroy());
     charts = [
@@ -93,7 +154,8 @@ export function renderReportes(vista) {
     ];
   }
 
-  generar();
+  const r = rangoRapido("semana");
+  generar(r.desde, r.hasta, r.etiqueta);
 }
 
 function esc(s) {

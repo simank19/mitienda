@@ -1,3 +1,13 @@
+/* Campos y ventanas: el fondo de cada campo sigue al tema (no queda negro en el tema claro). */
+html[data-theme="oscuro"] { --campo: #0c0e13; }
+html[data-theme="claro"] { --campo: #ffffff; }
+html[data-theme="azul"] { --campo: #0a1f36; }
+html[data-theme="verde"] { --campo: #0b2619; }
+
+dialog { background: var(--panel); color: var(--texto); border: 1px solid var(--borde); border-radius: 14px; padding: 0; }
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+input.cambio { font-size: 22px; font-weight: 700; color: var(--ok); }
+
 /* Temas: se cambian con el selector de la barra superior. */
 html[data-theme="oscuro"] {
   --bg: #0f1115; --panel: #171a21; --borde: #262b36;
@@ -19,7 +29,7 @@ html[data-theme="verde"] {
 .marca { display: flex; align-items: center; gap: 8px; }
 .logo { width: 30px; height: 30px; }
 .brand { font-weight: 800; letter-spacing: .3px; font-size: 18px; color: var(--texto); }
-.tema { background: #0c0e13; color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 5px 8px; }
+.tema { background: var(--campo); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 5px 8px; }
 
 .subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
 .subtabs .btn.activo { background: var(--acento); color: #fff; }
@@ -35,7 +45,7 @@ html[data-theme="verde"] {
 @media (max-width: 900px) { .ventas { grid-template-columns: 1fr; } }
 
 .controles { display: flex; gap: 6px; align-items: center; margin-left: auto; }
-.btn-top { background: transparent; color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+.btn-top { background: var(--panel); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; white-space: nowrap; }
 .btn-top:hover { border-color: var(--acento); }
 .btn-top.peligro { color: #ef4444; border-color: #ef4444; }
 .sesion { color: var(--suave); font-size: 13px; white-space: nowrap; }
@@ -44,4 +54,4 @@ html[data-theme="verde"] {
 .login[hidden] { display: none; }
 .login-caja { background: var(--panel); color: var(--texto); border: 1px solid var(--borde); border-radius: 14px; padding: 24px; width: min(380px, 92vw); display: grid; gap: 12px; }
 .login-caja label { display: grid; gap: 4px; font-size: 14px; }
-.login-caja input { width: 100%; padding: 10px; background: #0c0e13; color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; }
+.login-caja input { width: 100%; padding: 10px; background: var(--campo); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; }

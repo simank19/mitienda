@@ -4,27 +4,86 @@ import { fechaHoraTexto, hoyISO } from "../util.js";
 import { importarInventarioDesdeArchivo } from "./excel.js";
 import { listarCajeros, crearCajero, eliminarCajero } from "../login.js";
 
-const FORMAS = [["efectivo", "Efectivo"], ["transferencia", "Transferencia"], ["tarjeta", "Tarjeta"], ["credito", "Crédito (fiado)"]];
+const FORMAS = [["efectivo", "Efectivo"], ["transferencia", "Transferencia"], ["tarjeta", "Tarjeta"], ["cheque", "Cheque"], ["vales", "Vales de despensa"], ["credito", "Crédito (fiado)"]];
 
 const LISTO = [
   ["Lector de códigos", "Funciona como lector USB o Bluetooth en modo teclado. En el celular se usa la cámara."],
   ["Nube", "Los datos se sincronizan con Firebase en tiempo real."],
   ["Respaldo automático", "Cada cobro y cada cierre de turno se respalda en la PC; opcionalmente, un respaldo diario del inventario."],
   ["Compras y proveedores", "La lista de proveedores de esta pantalla aparece al registrar compras."],
+  ["Cajón de dinero", "Se abre con el pulso ESC/POS que la impresora envía por su puerto de cajón (probado con DigitalPOS DIG-K200L de 80 mm, USB). Requiere Windows y la impresora instalada con su nombre."],
+  ["Notificaciones por correo", "Envía el corte de cada cierre de turno al correo configurado. Requiere la extensión Trigger Email de Firebase con la colección mail."],
 ];
 const NO_DISPONIBLE = [
-  ["Cajón de dinero", "Necesita el comando de la impresora térmica conectada directamente. No está implementado."],
   ["Báscula", "Necesita el controlador del equipo. No está implementado."],
   ["Terminal TPV", "Necesita integración con el datáfono del banco. No está implementado."],
   ["Recargas electrónicas", "Necesita contrato con el proveedor de recargas. No está implementado."],
   ["Pago de servicios", "Necesita contrato con el operador de pagos. No está implementado."],
-  ["Notificaciones por correo", "Necesita un servicio de correo en la nube. No está implementado."],
   ["Actualizaciones automáticas", "Necesita publicar versiones con actualizador integrado. No está implementado."],
 ];
+
+
+// Cuadrícula de opciones, igual que la pantalla de Eleventa. Cada opción muestra su estado real
+// y, si ya tiene sección en esta pantalla, al tocarla baja hasta ella.
+const OPCIONES = [
+  ["General", "Opciones habilitadas", "Pendiente", null, "Activar o desactivar funciones del menú."],
+  ["General", "Cajeros", "Listo", "Cajeros", "Agregar, quitar y dar acceso con usuario y contraseña."],
+  ["General", "Base de Datos", "Listo", "Nube de mitienda", "Datos en la nube de Firebase; respaldos en la PC."],
+  ["General", "Facturación", "Pendiente", null, "Factura electrónica DIAN requiere proveedor tecnológico."],
+  ["General", "Modificar Folios", "Pendiente", null, "Cambiar la numeración de tickets y facturas."],
+  ["General", "Administrar Cajas", "Pendiente", null, "Varias cajas físicas con su propio cajero."],
+  ["Personalización", "Logotipo del Programa", "Listo", "Datos de la tienda", "Logotipo para el ticket y la pantalla."],
+  ["Personalización", "Ticket", "Listo", "Ticket", "Ancho, encabezado y pie del ticket."],
+  ["Personalización", "Formas de Pago", "Listo", "Formas de pago", "Efectivo, transferencia, tarjeta, cheque, vales y crédito."],
+  ["Personalización", "Impuestos", "Listo", "Impuestos", "Tasa incluida en el precio, por ejemplo IVA 19 %."],
+  ["Personalización", "Corte", "Listo", "Impuestos, moneda y caja", "Base inicial de caja del turno."],
+  ["Personalización", "Símbolo de Moneda", "Listo", "Impuestos, moneda y caja", "Símbolo que aparece en precios y tickets."],
+  ["Personalización", "Unidades de Medida", "Listo", "Catálogos", "Lista de unidades para los productos."],
+  ["Dispositivos", "Impresora de Tickets", "Listo", "Impresora y respaldo", "Impresora térmica de 80 o 58 mm."],
+  ["Dispositivos", "Lector de Códigos", "Listo", "Funciones de Eleventa", "Lector USB o Bluetooth en modo teclado; en el celular, la cámara."],
+  ["Dispositivos", "Cajón de Dinero", "Listo", "Impresora y respaldo", "Se abre con F12 o al cobrar en efectivo."],
+  ["Dispositivos", "Báscula", "Pendiente", null, "Sin báscula todavía."],
+  ["Dispositivos", "Terminal TPV", "Pendiente", null, "Sin datáfono todavía."],
+  ["Servicios", "Recargas Electrónicas", "Pendiente", null, "Necesita contrato con el proveedor."],
+  ["Servicios", "Pago de Servicios", "Pendiente", null, "Necesita contrato con el operador."],
+  ["Servicios", "Compras / Proveedores", "Listo", "Catálogos", "Lista de proveedores para las compras."],
+  ["Servicios", "Nube mitienda", "Listo", "Nube de mitienda", "Sincronización en tiempo real con Firebase."],
+  ["Servicios", "Notificaciones por Correo", "Listo", "Impresora y respaldo", "Correo con el corte de cada cierre de turno."],
+  ["Mantenimiento", "Respaldo Automático", "Listo", "Impresora y respaldo", "Cada cobro, cada cierre y un respaldo diario del inventario."],
+  ["Mantenimiento", "Actualizaciones Automáticas", "Pendiente", null, "Necesita decidir cómo se publican las versiones."],
+];
+
+function cuadriculaHTML() {
+  const grupos = [...new Set(OPCIONES.map((o) => o[0]))];
+  return grupos.map((g) => `
+    <h4 style="margin:12px 0 6px">${g}</h4>
+    <div class="cuadricula">${OPCIONES.filter((o) => o[0] === g).map(([, nombre, estado]) => `
+      <button type="button" class="opcion ${estado === "Listo" ? "listo" : "pend"}" data-op="${nombre}">
+        <strong>${nombre}</strong><span>${estado}</span>
+      </button>`).join("")}</div>`).join("");
+}
+
+function montarCuadricula(vista) {
+  const info = vista.querySelector("#cuadriculaInfo");
+  vista.querySelectorAll("button[data-op]").forEach((b) => b.addEventListener("click", () => {
+    const op = OPCIONES.find((o) => o[1] === b.dataset.op);
+    if (!op) return;
+    const [, nombre, estado, ancla, descripcion] = op;
+    info.textContent = `${nombre}: ${estado}. ${descripcion}`;
+    if (!ancla) return;
+    const titulo = [...vista.querySelectorAll("h3, h4")].find((h) => h.textContent.trim().startsWith(ancla));
+    titulo?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+}
 
 export function renderConfiguracion(vista) {
   vista.innerHTML = `
     <h2>Configuración</h2>
+    <div class="card">
+      <h3 style="margin-top:0">Opciones</h3>
+      ${cuadriculaHTML()}
+      <p id="cuadriculaInfo" style="color:var(--suave);font-size:13px;margin-bottom:0"></p>
+    </div>
     <div class="card">
       <h3 style="margin-top:0">Datos de la tienda y logotipo</h3>
       <form id="fConfig" class="grid-form">
@@ -39,7 +98,7 @@ export function renderConfiguracion(vista) {
         <label>Ancho del ticket
           <select name="ticketAncho"><option value="80">80 mm</option><option value="58">58 mm</option></select>
         </label>
-        <label>Encabezado del ticket<input name="ticketEncabezado" placeholder="Ej. Régimen simplificado" /></label>
+        <label>Encabezado del ticket<input name="ticketEncabezado" placeholder="Ej. Régimen simplificado · No somos responsables de IVA" /></label>
         <label>Mensaje al pie<input name="pie" placeholder="Gracias por su compra" /></label>
         <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="mostrarNit" /> Mostrar NIT en el ticket</label>
 
@@ -53,11 +112,14 @@ export function renderConfiguracion(vista) {
 
         <h3 style="grid-column:1/-1;margin:10px 0 0">Impuestos, moneda y caja</h3>
         <label>Nombre del impuesto<input name="impuestoNombre" placeholder="IVA" /></label>
-        <label>Tasa incluida en el precio (%)<input name="impuestoTasa" type="number" min="0" step="0.01" /></label>
+        <label>Tasa incluida en el precio (%) · IVA Colombia general: 19<input name="impuestoTasa" type="number" min="0" step="0.01" /></label>
         <label>Símbolo de moneda<input name="simboloMoneda" placeholder="$" /></label>
         <label>Base inicial de caja (efectivo)<input name="efectivoInicial" type="number" min="0" step="1" /></label>
 
         <h3 style="grid-column:1/-1;margin:10px 0 0">Catálogos</h3>
+        <label style="grid-column:1/-1">Departamentos (separados por coma)
+          <input name="departamentos" placeholder="Abarrotes, Lácteos, Aseo, Bebidas, Sin Departamento" />
+        </label>
         <label style="grid-column:1/-1">Unidades de medida (separadas por coma)
           <input name="unidades" placeholder="Pieza, Kg, Litro, Caja, Paquete" />
         </label>
@@ -67,8 +129,9 @@ export function renderConfiguracion(vista) {
         <label>Impresora de tickets<select name="impresora"><option value="">Preguntar al imprimir</option></select></label>
         <div style="display:flex;align-items:end"><button type="button" class="btn sec" id="btnImpresoras">Buscar impresoras</button></div>
         <label style="grid-column:1/-1;flex-direction:row;align-items:center;gap:6px">
-          <input type="checkbox" name="respaldoAutoDiario" /> Respaldo diario del inventario al iniciar sesión
-        </label>
+          <input type="checkbox" name="respaldoAutoDiario" /> Respaldo diario del inventario al iniciar sesión</label>
+        <label style="grid-column:1/-1;flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="cajonAuto" /> Abrir el cajón al cobrar en efectivo</label>
+        <label style="grid-column:1/-1">Correo para recibir el corte al cerrar turno<input name="correoNotificaciones" type="email" placeholder="correo@ejemplo.com" /></label>
 
         <div style="grid-column:1/-1;display:flex;gap:10px;align-items:center">
           <button class="btn" type="submit">Guardar configuración</button>
@@ -107,6 +170,18 @@ export function renderConfiguracion(vista) {
     </div>
 
     <div class="card">
+      <h3 style="margin-top:0">Nube de mitienda</h3>
+      <p style="color:var(--suave);font-size:13px;margin-top:0">La información de la tienda se guarda en la nube de Firebase (proyecto <strong>mitienda-4c153</strong>) y se sincroniza en tiempo real con la PC y con el celular.</p>
+      <ul style="font-size:14px;line-height:1.7">
+        <li>Datos de la tienda: configuración general (nombre, NIT, dirección, teléfono, ciudad y departamento).</li>
+        <li>Colecciones: productos, clientes, ventas, movimientos, turnos, cortes, créditos, compras y cajas del celular.</li>
+        <li>Sin conexión: la PC guarda los cambios y los envía cuando vuelve internet.</li>
+        <li>Respaldos: copia diaria y al cerrar turno en Documentos\mitienda-respaldos.</li>
+      </ul>
+      <p style="font-size:13px;color:var(--suave)">Todas las tiendas comparten este mismo proyecto de nube.</p>
+    </div>
+
+    <div class="card">
       <h3 style="margin-top:0">Funciones de Eleventa</h3>
       <table>
         <thead><tr><th>Función</th><th>Estado</th><th>Detalle</th></tr></thead>
@@ -118,6 +193,7 @@ export function renderConfiguracion(vista) {
     </div>`;
 
   // ---- Configuración de la tienda ----
+  montarCuadricula(vista);
   const form = vista.querySelector("#fConfig");
   const msg = vista.querySelector("#msg");
   const logoVista = vista.querySelector("#logoVista");
@@ -136,9 +212,12 @@ export function renderConfiguracion(vista) {
     form.efectivoInicial.value = c.efectivoInicial ?? "";
     form.mostrarNit.checked = !!c.mostrarNit;
     form.respaldoAutoDiario.checked = !!c.respaldoAutoDiario;
+    form.cajonAuto.checked = !!c.cajonAuto;
+    form.correoNotificaciones.value = c.correoNotificaciones || "";
     FORMAS.forEach(([k]) => (form[`forma_${k}`].checked = (c.formasPago?.[k] ?? true)));
     form.mediosTransferencia.value = (c.mediosTransferencia || ["Nequi", "Daviplata", "Bre-B", "Otro"]).join(", ");
     form.unidades.value = (c.unidades || ["Pieza", "Kg", "Litro", "Caja", "Paquete"]).join(", ");
+    form.departamentos.value = (c.departamentos || ["Sin Departamento"]).join(", ");
     form.proveedores.value = (c.proveedores || []).join(", ");
     if (logo) { logoVista.src = logo; logoVista.hidden = false; }
     llenarImpresoras(c.impresora || "");
@@ -217,9 +296,12 @@ export function renderConfiguracion(vista) {
       simboloMoneda: form.simboloMoneda.value.trim() || "$",
       efectivoInicial: Number(form.efectivoInicial.value) || 0,
       unidades: lista(form.unidades.value),
+      departamentos: lista(form.departamentos.value),
       proveedores: lista(form.proveedores.value),
       impresora: form.impresora.value,
       respaldoAutoDiario: form.respaldoAutoDiario.checked,
+      cajonAuto: form.cajonAuto.checked,
+      correoNotificaciones: form.correoNotificaciones.value.trim(),
       actualizado: serverTimestamp(),
     }, { merge: true });
     msg.textContent = "Configuración guardada.";

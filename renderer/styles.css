@@ -21,7 +21,7 @@ body {
 .brand { font-weight: 700; letter-spacing: .5px; color: var(--acento); }
 .menu { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
 .menu button {
-  background: transparent; color: var(--texto); border: 1px solid var(--borde);
+  background: var(--panel); color: var(--texto); border: 1px solid var(--borde);
   padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px;
 }
 .menu button.activo, .menu button:hover { background: var(--acento); border-color: var(--acento); }
@@ -38,14 +38,14 @@ h2 { margin: 0 0 14px; font-weight: 600; }
 .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
 label { font-size: 12px; color: var(--suave); display: flex; flex-direction: column; gap: 4px; }
 input, select {
-  background: #0c0e13; color: var(--texto); border: 1px solid var(--borde);
+  background: var(--campo); color: var(--texto); border: 1px solid var(--borde);
   border-radius: 8px; padding: 8px; font-size: 14px;
 }
 .btn {
   background: var(--acento); color: white; border: 0; border-radius: 8px;
   padding: 8px 14px; cursor: pointer; font-size: 14px;
 }
-.btn.sec { background: transparent; border: 1px solid var(--borde); color: var(--texto); }
+.btn.sec { background: var(--panel); border: 1px solid var(--borde); color: var(--texto); }
 .btn.peligro { background: var(--alerta); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--borde); }
@@ -62,3 +62,40 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .resumen .card { flex: 1; min-width: 180px; margin: 0; }
 .resumen .valor { font-size: 22px; font-weight: 700; margin-top: 4px; }
 .fila-acciones { display: flex; gap: 6px; }
+
+/* Pantalla de venta estilo Eleventa */
+.venta-eleventa { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 150px); }
+.venta-titulo { background: #2f5fb3; color: #fff; padding: 6px 12px; border-radius: 6px; font-weight: 700; }
+.venta-entrada { display: flex; gap: 8px; align-items: center; }
+.venta-entrada label { font-size: 14px; color: var(--texto); white-space: nowrap; }
+.venta-entrada input#codigo { flex: 1; }
+.venta-entrada input#cant { width: 80px; }
+.venta-teclas { display: flex; flex-wrap: wrap; gap: 6px; }
+.venta-teclas .btn { font-size: 12px; padding: 6px 10px; }
+.venta-tickets { display: flex; gap: 6px; flex-wrap: wrap; }
+.venta-tickets .btn.activo { background: #2f5fb3; color: #fff; }
+.venta-cuerpo { flex: 1; display: grid; grid-template-columns: 1fr 300px; gap: 10px; min-height: 0; }
+.venta-lista { overflow: auto; border: 1px solid var(--borde); border-radius: 6px; }
+.venta-lista table tr.seleccionada td { background: #cfe0ff; color: #000; }
+.venta-cobro { display: flex; flex-direction: column; gap: 10px; }
+.venta-gran-total { font-size: 44px; font-weight: 800; color: #2f5fb3; text-align: right; }
+.venta-otros { display: flex; flex-direction: column; gap: 6px; }
+.venta-pie { display: flex; flex-direction: column; gap: 6px; }
+.venta-acciones { display: flex; gap: 6px; flex-wrap: wrap; }
+.venta-resumen { display: flex; gap: 24px; font-size: 16px; }
+.fila-ancha { grid-column: 1 / -1; }
+
+/* Corte estilo Eleventa: dos columnas */
+.corte-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.corte-col h4 { margin: 14px 0 6px; color: var(--acento); }
+.corte-fila { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed var(--borde); }
+.corte-fila.destacado { font-size: 17px; border-bottom: 2px solid var(--borde); }
+@media (max-width: 900px) { .corte-grid { grid-template-columns: 1fr; } }
+
+/* Cuadrícula de opciones de Configuración */
+.cuadricula { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.opcion { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px; border-radius: 10px; border: 1px solid var(--borde); background: var(--panel); color: var(--texto); cursor: pointer; }
+.opcion span { font-size: 12px; }
+.opcion.listo span { color: var(--ok); }
+.opcion.pend span { color: var(--alerta); }
+.promo-etiqueta { color: var(--ok); font-weight: 600; }

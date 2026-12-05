@@ -5,6 +5,9 @@ import QRCode from "qrcode";
 import { db, WEB_URL } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 import { gananciaUnitaria } from "../costos.js";
+import { promoVigente, importeConPromo, reglaPromo } from "../promos.js";
+import { htmlTicket } from "../ticket.js";
+import { abrirMovimientoCaja, abrirHistorial } from "./caja.js";
 
 const MEDIOS_DEFECTO = ["Nequi", "Daviplata", "Bre-B", "Otro"];
 const medios = () => window.__config?.mediosTransferencia?.length ? window.__config.mediosTransferencia : MEDIOS_DEFECTO;
@@ -25,27 +28,60 @@ function impuestoIncluido(total) {
 
 export function renderVentas(vista) {
   vista.innerHTML = `
-    <h2>Ventas</h2>
-    <div class="ventas">
-      <div class="card">
-        <div class="entrada">
-          <input id="codigo" placeholder="Escanea o escribe el código y pulsa Enter" autofocus />
-          <input id="cant" type="number" min="1" step="1" value="1" title="Cantidad" />
+    <div class="venta-eleventa">
+      <div class="venta-titulo"><span id="tituloTicket">VENTA - Ticket 1</span></div>
+      <div class="venta-entrada">
+        <label>Código del Producto:</label>
+        <input id="codigo" placeholder="Escanea o escribe el código" autofocus />
+        <input id="cant" type="number" min="1" step="1" value="1" title="Cantidad" />
+        <button class="btn sec" id="btnAgregar">ENTER · Agregar producto</button>
+      </div>
+      <div class="venta-teclas">
+        <button class="btn sec" id="kInsVarios" title="Artículo varios (sin código)">INS Varios</button>
+        <button class="btn sec" id="kCtrlP" title="Artículo común">CTRL+P Art. Común</button>
+        <button class="btn sec" id="kF10" title="Buscar producto">F10 Buscar</button>
+        <button class="btn sec" id="kF11" title="Precio de mayoreo en este ticket (F11 cobra)">Mayoreo</button>
+        <button class="btn sec" id="kF7" title="Entradas de efectivo">F7 Entradas</button>
+        <button class="btn sec" id="kF8" title="Salidas de efectivo">F8 Salidas</button>
+        <button class="btn sec" id="kDel" title="Borrar artículo seleccionado">DEL Borrar Art.</button>
+        <button class="btn sec" id="kF9" title="Verificador de precios">F9 Verificador</button>
+      </div>
+      <div class="venta-tickets" id="pestanas"></div>
+      <div class="venta-cuerpo">
+        <div class="venta-lista">
+          <table>
+            <thead><tr><th>Código de Barras</th><th>Descripción del Producto</th><th class="num">Precio Venta</th><th class="num">Cant.</th><th class="num">Importe</th><th class="num">Existencia</th></tr></thead>
+            <tbody id="carrito"></tbody>
+          </table>
+          <p id="msg" class="alerta"></p>
         </div>
-        <p id="msg" class="alerta"></p>
-        <div style="overflow:auto"><table>
-          <thead><tr><th>Código</th><th>Descripción</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">Importe</th><th></th></tr></thead>
-          <tbody id="carrito"></tbody>
-        </table></div>
+        <div class="venta-cobro">
+          <button class="btn" id="cobrar" style="width:100%;font-size:18px">F12 · Cobrar</button>
+          <div class="venta-gran-total" id="total">$0</div>
+          <div class="venta-otros">
+            <button class="btn sec" id="btnReimprimir">Reimprimir último ticket</button>
+            <button class="btn sec" id="btnCajon">Abrir cajón</button>
+            <button class="btn sec" id="btnVentasDia">Ventas del día y devoluciones</button>
+            <button class="btn sec" id="vincular">Vincular celular (QR)</button>
+          </div>
+        </div>
       </div>
-      <div class="card total-box">
-        <div>Artículos: <strong id="nprod">0</strong></div>
-        <div class="total" id="total">$0</div>
-        <button class="btn" id="cobrar" style="width:100%">F12 · Cobrar</button>
-        <button class="btn sec" id="cancelar" style="width:100%;margin-top:8px">Cancelar venta</button>
-        <button class="btn sec" id="vincular" style="width:100%;margin-top:8px">Vincular celular (QR)</button>
-        <p id="ultima" style="color:var(--suave);font-size:13px"></p>
+      <div class="venta-pie">
+        <div><span id="nprod">0</span> Productos en la venta actual.</div>
+        <div class="venta-acciones">
+          <button class="btn sec" id="btnCambiar">F5 · Cambiar</button>
+          <button class="btn sec" id="btnPendiente">F6 · Pendiente</button>
+          <button class="btn sec" id="btnEliminar">Eliminar</button>
+          <button class="btn sec" id="btnCliente">Asignar cliente</button>
+          <button class="btn sec" id="cancelar">Cancelar venta</button>
+        </div>
+        <div class="venta-resumen">
+          <div>Total: <strong id="rTotal">$0</strong></div>
+          <div>Pagó con: <strong id="rPago">$0</strong></div>
+          <div>Cambio: <strong id="rCambio">$0</strong></div>
+        </div>
       </div>
+      <p id="ultima" style="color:var(--suave);font-size:13px"></p>
     </div>`;
 
   const codigo = vista.querySelector("#codigo");
@@ -53,11 +89,20 @@ export function renderVentas(vista) {
   const msg = vista.querySelector("#msg");
   const tbody = vista.querySelector("#carrito");
   const ultima = vista.querySelector("#ultima");
+  const pestanas = vista.querySelector("#pestanas");
 
   let productos = [];
   let clientes = [];
+  let promos = [];
   let primeraCarga = true;
-  let carrito = []; // {productoId, codigo, descripcion, precio, costo, existencia, cantidad}
+  // Varios tickets: cada uno con sus artículos, cliente y modo mayoreo. F6 deja uno pendiente.
+  let tickets = [{ nombre: "Ticket 1", items: [], clienteId: "", mayoreo: false, pendiente: false }];
+  let activo = 0;
+  let seleccion = -1;
+  let numTicket = 1;
+  const car = () => tickets[activo].items;
+  const ticketActual = () => tickets[activo];
+  let ultimaVenta = null;
 
   const unsubs = [
     onSnapshot(collection(db, "productos"), (snap) => {
@@ -65,6 +110,10 @@ export function renderVentas(vista) {
     }),
     onSnapshot(collection(db, "clientes"), (snap) => {
       clientes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    }),
+    onSnapshot(collection(db, "promociones"), (snap) => {
+      promos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      pintar();
     }),
     // Ventas hechas desde el celular: se guarda su respaldo en la PC al llegar.
     onSnapshot(query(collection(db, "ventas"), where("origen", "==", "celular"), where("dia", "==", hoyISO())), (snap) => {
@@ -78,15 +127,52 @@ export function renderVentas(vista) {
   ];
   window.__unsubVista?.();
   window.__unsubVista = () => unsubs.forEach((u) => u());
-  window.__f12 = () => cobrar();
+  // F12: abre el cajón y luego el cobro (si hay artículos en la venta).
+  window.__f12 = () => {
+    if (car().length) abrirCajon();
+    cobrar();
+  };
+
+  const onKey = (e) => {
+    if (!vista.isConnected) { document.removeEventListener("keydown", onKey); return; }
+    // F11 y F12 cobran (los maneja app.js); aquí solo las teclas propias de la venta.
+    if (e.key === "F5") { e.preventDefault(); cambiarTicket(); }
+    else if (e.key === "F6") { e.preventDefault(); pendiente(); }
+    else if (e.key === "F7") { e.preventDefault(); abrirMovimientoCaja("entrada"); }
+    else if (e.key === "F8") { e.preventDefault(); abrirMovimientoCaja("salida"); }
+    else if (e.key === "F9") { e.preventDefault(); verificador(); }
+    else if (e.key === "F10") { e.preventDefault(); buscarProducto(); }
+    else if (e.key === "Delete" && document.activeElement !== codigo) { e.preventDefault(); eliminarSeleccion(); }
+  };
+  document.addEventListener("keydown", onKey);
 
   codigo.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
     agregarPorCodigo(codigo.value.trim());
   });
+  vista.querySelector("#btnAgregar").addEventListener("click", () => agregarPorCodigo(codigo.value.trim()));
+  vista.querySelector("#kInsVarios").addEventListener("click", () => toastMsg("Artículos varios: próximamente."));
+  vista.querySelector("#kCtrlP").addEventListener("click", buscarProducto);
+  vista.querySelector("#kF10").addEventListener("click", buscarProducto);
+  vista.querySelector("#kF11").addEventListener("click", toggleMayoreo);
+  vista.querySelector("#kF7").addEventListener("click", () => abrirMovimientoCaja("entrada"));
+  vista.querySelector("#kF8").addEventListener("click", () => abrirMovimientoCaja("salida"));
+  vista.querySelector("#kDel").addEventListener("click", eliminarSeleccion);
+  vista.querySelector("#kF9").addEventListener("click", verificador);
+  vista.querySelector("#btnCambiar").addEventListener("click", cambiarTicket);
+  vista.querySelector("#btnPendiente").addEventListener("click", pendiente);
+  vista.querySelector("#btnEliminar").addEventListener("click", eliminarSeleccion);
+  vista.querySelector("#btnCliente").addEventListener("click", asignarCliente);
+  vista.querySelector("#btnReimprimir").addEventListener("click", () => {
+    if (!ultimaVenta) return toastMsg("Aún no hay ventas para reimprimir.");
+    imprimirVenta(ultimaVenta);
+  });
+  vista.querySelector("#btnCajon").addEventListener("click", () => abrirCajon());
+  vista.querySelector("#btnVentasDia").addEventListener("click", () => abrirHistorial(imprimirVenta));
   vista.querySelector("#cancelar").addEventListener("click", () => {
-    carrito = [];
+    tickets[activo].items = [];
+    seleccion = -1;
     msg.textContent = "";
     pintar();
     codigo.focus();
@@ -96,16 +182,132 @@ export function renderVentas(vista) {
 
   tbody.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-a]");
+    const fila = e.target.closest("tr[data-i]");
+    if (fila && !b) { seleccion = Number(fila.dataset.i); pintar(); return; }
     if (!b) return;
-    const item = carrito.find((i) => i.productoId === b.dataset.id);
+    const item = car()[Number(b.dataset.i)];
     if (!item) return;
     if (b.dataset.a === "mas") item.cantidad++;
     if (b.dataset.a === "menos") item.cantidad = Math.max(1, item.cantidad - 1);
-    if (b.dataset.a === "quitar") carrito = carrito.filter((i) => i !== item);
     msg.textContent = "";
     pintar();
     codigo.focus();
   });
+
+  function toastMsg(t) { msg.textContent = t; }
+
+  function abrirCajon() {
+    window.mitienda?.impresion?.cajon?.(window.__config?.impresora || "")
+      .catch((err) => toastMsg(err.message));
+  }
+
+  function imprimirVenta(v) {
+    window.mitienda?.impresion?.imprimir?.(htmlTicket(v, window.__config), window.__config?.impresora || "", window.__config?.ticketAncho || 80);
+  }
+
+  function cambiarTicket() {
+    activo = (activo + 1) % tickets.length;
+    seleccion = -1;
+    pintar();
+    codigo.focus();
+  }
+
+  function pendiente() {
+    const t = tickets[activo];
+    if (!t.items.length) return toastMsg("No hay artículos para dejar pendiente.");
+    t.pendiente = true;
+    numTicket++;
+    tickets.push({ nombre: `Ticket ${numTicket}`, items: [], clienteId: "", mayoreo: false, pendiente: false });
+    activo = tickets.length - 1;
+    seleccion = -1;
+    pintar();
+    codigo.focus();
+  }
+
+  function eliminarSeleccion() {
+    if (seleccion < 0 || !car()[seleccion]) return toastMsg("Selecciona un artículo para eliminarlo.");
+    car().splice(seleccion, 1);
+    seleccion = -1;
+    pintar();
+    codigo.focus();
+  }
+
+  function toggleMayoreo() {
+    ticketActual().mayoreo = !ticketActual().mayoreo;
+    toastMsg(ticketActual().mayoreo ? "Precio de mayoreo activado para este ticket." : "Precio normal.");
+    pintar();
+  }
+
+  function asignarCliente() {
+    const dlg = document.createElement("dialog");
+    dlg.innerHTML = `
+      <form method="dialog" class="card" style="min-width:340px">
+        <h3 style="margin-top:0">Asignar cliente</h3>
+        <select name="cliente" style="width:100%">
+          <option value="">Sin cliente</option>
+          ${clientes.map((c) => `<option value="${c.id}" ${c.id === ticketActual().clienteId ? "selected" : ""}>${esc(c.nombre)}</option>`).join("")}
+        </select>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+          <button class="btn sec" value="cancel">Cancelar</button>
+          <button class="btn" value="ok" id="okCli">Aceptar</button>
+        </div>
+      </form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener("close", () => {
+      if (dlg.returnValue === "ok") ticketActual().clienteId = dlg.querySelector("select").value;
+      dlg.remove();
+      pintar();
+    });
+    dlg.showModal();
+  }
+
+  function buscarProducto() {
+    const dlg = document.createElement("dialog");
+    dlg.innerHTML = `
+      <form method="dialog" class="card" style="min-width:520px">
+        <h3 style="margin-top:0">Buscar producto (F10)</h3>
+        <input id="qBusq" placeholder="Escribe parte del nombre o código" style="width:100%" />
+        <div style="max-height:320px;overflow:auto;margin-top:8px"><table><thead><tr><th>Código</th><th>Descripción</th><th class="num">Precio</th><th class="num">Existencia</th></tr></thead><tbody id="resBusq"></tbody></table></div>
+        <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn sec" value="cancel">Cerrar</button></div>
+      </form>`;
+    document.body.appendChild(dlg);
+    const q = dlg.querySelector("#qBusq");
+    const res = dlg.querySelector("#resBusq");
+    const pintarRes = () => {
+      const t = q.value.trim().toLowerCase();
+      const lista = productos.filter((p) => p.activo !== false && (!t || (p.descripcion || "").toLowerCase().includes(t) || (p.codigo || "").toLowerCase().includes(t))).slice(0, 50);
+      res.innerHTML = lista.map((p) => `<tr data-c="${esc(p.codigo || "")}" style="cursor:pointer"><td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td><td class="num">${formatoCOP(p.precio)}</td><td class="num">${p.existencia ?? 0}</td></tr>`).join("")
+        || `<tr><td colspan="4">Sin resultados</td></tr>`;
+    };
+    q.addEventListener("input", pintarRes);
+    res.addEventListener("click", (e) => {
+      const tr = e.target.closest("tr[data-c]");
+      if (!tr || !tr.dataset.c) return;
+      dlg.close();
+      codigo.value = tr.dataset.c;
+      agregarPorCodigo(tr.dataset.c);
+    });
+    dlg.addEventListener("close", () => dlg.remove());
+    dlg.showModal();
+    pintarRes();
+    q.focus();
+  }
+
+  function verificador() {
+    const texto = codigo.value.trim();
+    const p = productos.find((x) => (x.codigo || "") === texto);
+    const promo = p ? promoVigente(promos, p.id, hoyISO()) : null;
+    msg.textContent = p
+      ? `${p.descripcion}: ${formatoCOP(p.precio)} · existencia ${p.existencia ?? 0}${promo ? ` · Promoción: ${reglaPromo(promo, formatoCOP)}` : ""}`
+      : "Escribe el código en la casilla y pulsa F9 para ver su precio.";
+  }
+
+  // Importe de una línea del carrito, con la promoción vigente del producto si la hay.
+  function infoLinea(i) {
+    const promo = promoVigente(promos, i.productoId, hoyISO());
+    const { importe } = importeConPromo(i.precio, i.cantidad, promo);
+    return { importe, promo };
+  }
 
   function agregarPorCodigo(texto) {
     msg.textContent = "";
@@ -117,7 +319,7 @@ export function renderVentas(vista) {
       return;
     }
     const cantidad = Math.max(1, Number(cant.value) || 1);
-    const existente = carrito.find((i) => i.productoId === p.id);
+    const existente = car().find((i) => i.productoId === p.id);
     const total = (existente?.cantidad || 0) + cantidad;
     if (total > (p.existencia || 0)) {
       msg.textContent = `Existencia insuficiente de ${p.descripcion} (hay ${p.existencia || 0}).`;
@@ -126,9 +328,10 @@ export function renderVentas(vista) {
     if (existente) {
       existente.cantidad = total;
     } else {
-      carrito.push({
-        productoId: p.id, codigo: p.codigo || "", descripcion: p.descripcion,
-        precio: p.precio || 0, costo: p.costo || 0, existencia: p.existencia || 0, cantidad,
+      const mayoreo = ticketActual().mayoreo && p.precioMayoreo > 0;
+      car().push({
+        productoId: p.id, codigo: p.codigo || "", descripcion: p.descripcion, departamento: p.departamento || "Sin Departamento",
+        precio: mayoreo ? p.precioMayoreo : (p.precio || 0), costo: p.costo || 0, existencia: p.existencia || 0, cantidad,
       });
     }
     codigo.value = "";
@@ -138,22 +341,35 @@ export function renderVentas(vista) {
   }
 
   function pintar() {
-    tbody.innerHTML = carrito.map((i) => `<tr>
+    const lista = car();
+    tbody.innerHTML = lista.map((i, idx) => {
+      const { importe, promo } = infoLinea(i);
+      return `<tr data-i="${idx}" class="${idx === seleccion ? "seleccionada" : ""}">
       <td>${esc(i.codigo)}</td>
-      <td>${esc(i.descripcion)}</td>
+      <td>${esc(i.descripcion)}${promo ? ` <small class="promo-etiqueta">· ${esc(reglaPromo(promo, formatoCOP))}</small>` : ""}</td>
       <td class="num">${formatoCOP(i.precio)}</td>
       <td class="num"><span class="qty">
-        <button data-a="menos" data-id="${i.productoId}">−</button>${i.cantidad}<button data-a="mas" data-id="${i.productoId}">+</button>
+        <button data-a="menos" data-i="${idx}">−</button>${i.cantidad}<button data-a="mas" data-i="${idx}">+</button>
       </span></td>
-      <td class="num">${formatoCOP(i.precio * i.cantidad)}</td>
-      <td><button class="btn peligro" data-a="quitar" data-id="${i.productoId}">×</button></td>
-    </tr>`).join("") || `<tr><td colspan="6">Sin artículos. Escanea un producto para empezar.</td></tr>`;
-    vista.querySelector("#total").textContent = formatoCOP(totalCarrito());
-    vista.querySelector("#nprod").textContent = carrito.reduce((s, i) => s + i.cantidad, 0);
+      <td class="num">${formatoCOP(importe)}</td>
+      <td class="num">${i.existencia}</td>
+    </tr>`;
+    }).join("") || `<tr><td colspan="6">Sin artículos. Escanea un producto para empezar.</td></tr>`;
+    const total = totalCarrito();
+    vista.querySelector("#total").textContent = formatoCOP(total);
+    vista.querySelector("#rTotal").textContent = formatoCOP(total);
+    vista.querySelector("#nprod").textContent = lista.reduce((s, i) => s + i.cantidad, 0);
+    vista.querySelector("#tituloTicket").textContent = `VENTA - ${ticketActual().nombre}${ticketActual().mayoreo ? " (Mayoreo)" : ""}`;
+    const cli = clientes.find((c) => c.id === ticketActual().clienteId);
+    vista.querySelector("#btnCliente").textContent = cli ? `Cliente: ${cli.nombre}` : "Asignar cliente";
+    pestanas.innerHTML = tickets.map((t, idx) => `<button class="btn sec ${idx === activo ? "activo" : ""}" data-t="${idx}">${t.nombre}${t.pendiente ? " (pendiente)" : ""}</button>`).join("");
+    pestanas.querySelectorAll("button[data-t]").forEach((b) => b.addEventListener("click", () => {
+      activo = Number(b.dataset.t); seleccion = -1; pintar(); codigo.focus();
+    }));
   }
 
   function totalCarrito() {
-    return carrito.reduce((s, i) => s + i.precio * i.cantidad, 0);
+    return car().reduce((s, i) => s + infoLinea(i).importe, 0);
   }
 
   // ---- Vincular celular: crea una caja y muestra el QR ----
@@ -176,34 +392,30 @@ export function renderVentas(vista) {
     dlg.showModal();
   }
 
-  // ---- Cobro: efectivo, transferencia (medio y referencia), tarjeta o crédito a cliente ----
+  // ---- Cobro con pago mixto: varias líneas (efectivo, transferencia, tarjeta, cheque, vales, crédito) ----
   function cobrar() {
     msg.textContent = "";
-    if (!carrito.length) {
+    if (!car().length) {
       msg.textContent = "No hay artículos en la venta.";
       return;
     }
     const total = totalCarrito();
     const dlg = document.createElement("dialog");
     dlg.innerHTML = `
-      <form method="dialog" class="card" style="min-width:380px" id="fCobro">
+      <form method="dialog" class="card" style="min-width:600px" id="fCobro">
         <h3 style="margin-top:0">Cobrar ${formatoCOP(total)}</h3>
-        <div class="grid-form">
-          <label>Forma de pago
-            <select name="metodo">${formasHTML()}</select>
-          </label>
-          <label class="solo-transf" hidden>Medio
-            <select name="medio">${medios().map((m) => `<option>${m}</option>`).join("")}</select>
-          </label>
-          <label class="solo-transf" hidden>Referencia (opcional)<input name="referencia" /></label>
-          <label class="solo-efec">Recibido (COP)<input name="recibido" type="number" min="0" step="1" value="${total}" /></label>
-          <label class="solo-efec">Cambio<input name="cambio" disabled /></label>
-          <label class="solo-cred" hidden>Cliente
-            <select name="cliente">
-              <option value="">Selecciona…</option>
-              ${clientes.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join("")}
-            </select>
-          </label>
+        <div id="lineas"></div>
+        <button type="button" class="btn sec" id="addPago" style="margin-top:6px">+ Agregar otra forma de pago</button>
+        <label style="margin-top:10px">Cliente (obligatorio para crédito)
+          <select name="cliente">
+            <option value="">Sin cliente</option>
+            ${clientes.map((c) => `<option value="${c.id}" ${c.id === ticketActual().clienteId ? "selected" : ""}>${esc(c.nombre)}</option>`).join("")}
+          </select>
+        </label>
+        <div class="venta-resumen" style="margin-top:12px">
+          <div>Total: <strong>${formatoCOP(total)}</strong></div>
+          <div>Pagado: <strong id="pagado">$0</strong></div>
+          <div><span id="faltaCambioTxt">Falta</span>: <strong id="faltaCambio">$0</strong></div>
         </div>
         <p class="alerta" id="errCobro"></p>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
@@ -213,64 +425,118 @@ export function renderVentas(vista) {
       </form>`;
     document.body.appendChild(dlg);
     const f = dlg.querySelector("#fCobro");
-    const metodo = f.querySelector("[name=metodo]");
-    const recibido = f.querySelector("[name=recibido]");
-    const cambio = f.querySelector("[name=cambio]");
+    const lineas = f.querySelector("#lineas");
 
-    const ajustarCampos = () => {
-      const m = metodo.value;
-      f.querySelectorAll(".solo-transf").forEach((el) => (el.hidden = m !== "transferencia"));
-      f.querySelectorAll(".solo-efec").forEach((el) => (el.hidden = m !== "efectivo"));
-      f.querySelectorAll(".solo-cred").forEach((el) => (el.hidden = m !== "credito"));
-    };
-    const recalcCambio = () => {
-      cambio.value = formatoCOP(Math.max(0, (Number(recibido.value) || 0) - total));
-    };
-    metodo.addEventListener("change", ajustarCampos);
-    recibido.addEventListener("input", recalcCambio);
-    ajustarCampos();
-    recalcCambio();
+    const filaHTML = (linea) => `
+      <div class="linea-pago" style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr auto;gap:6px;align-items:end;margin-bottom:6px">
+        <label>Forma<select class="m">${formasHTML()}</select></label>
+        <label>Monto (COP)<input class="monto" type="number" min="0" step="1" value="${linea.monto}" /></label>
+        <label class="solo-transf">Medio<select class="medio">${medios().map((m) => `<option>${m}</option>`).join("")}</select></label>
+        <label class="solo-transf">Referencia<input class="ref" value="${esc(linea.referencia || "")}" /></label>
+        <button type="button" class="btn peligro quitar">×</button>
+      </div>`;
 
-    f.querySelector("#confirmar").addEventListener("click", async () => {
-      const d = new FormData(f);
-      const m = d.get("metodo");
-      const datos = {
-        metodo: m,
-        medio: m === "transferencia" ? d.get("medio") : "",
-        referencia: m === "transferencia" ? String(d.get("referencia") || "").trim() : "",
-        recibido: m === "efectivo" ? Number(d.get("recibido")) || 0 : total,
-        clienteId: m === "credito" ? d.get("cliente") : "",
+    const agregarLinea = (linea) => {
+      const div = document.createElement("div");
+      div.innerHTML = filaHTML(linea);
+      const el = div.firstElementChild;
+      el.querySelector(".m").value = linea.metodo;
+      if (linea.medio) el.querySelector(".medio").value = linea.medio;
+      lineas.appendChild(el);
+      const ajustar = () => {
+        const esTransf = el.querySelector(".m").value === "transferencia";
+        el.querySelectorAll(".solo-transf").forEach((x) => (x.hidden = !esTransf));
       };
-      if (m === "efectivo" && datos.recibido < total) {
-        f.querySelector("#errCobro").textContent = "El efectivo recibido no alcanza para el total.";
-        return;
+      el.querySelector(".m").addEventListener("change", () => { ajustar(); recalcular(); });
+      el.querySelector(".monto").addEventListener("input", recalcular);
+      el.querySelector(".quitar").addEventListener("click", () => { el.remove(); recalcular(); });
+      ajustar();
+    };
+
+    const leer = () => [...lineas.querySelectorAll(".linea-pago")].map((el) => ({
+      metodo: el.querySelector(".m").value,
+      monto: Math.max(0, Math.round(Number(el.querySelector(".monto").value) || 0)),
+      medio: el.querySelector(".m").value === "transferencia" ? el.querySelector(".medio").value : "",
+      referencia: el.querySelector(".m").value === "transferencia" ? el.querySelector(".ref").value.trim() : "",
+    }));
+
+    const recalcular = () => {
+      const pagos = leer();
+      const pagado = pagos.reduce((s, p) => s + p.monto, 0);
+      const efectivo = pagos.filter((p) => p.metodo === "efectivo").reduce((s, p) => s + p.monto, 0);
+      const diferencia = pagado - total;
+      f.querySelector("#pagado").textContent = formatoCOP(pagado);
+      f.querySelector("#faltaCambioTxt").textContent = diferencia < 0 ? "Falta" : "Cambio";
+      f.querySelector("#faltaCambio").textContent = formatoCOP(Math.abs(diferencia));
+      f.querySelector("#faltaCambio").dataset.efectivo = efectivo;
+    };
+
+    f.querySelector("#addPago").addEventListener("click", () => {
+      const pagado = leer().reduce((s, p) => s + p.monto, 0);
+      agregarLinea({ metodo: "efectivo", monto: Math.max(0, total - pagado) });
+      recalcular();
+    });
+    f.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.tagName !== "BUTTON") {
+        e.preventDefault();
+        f.querySelector("#confirmar").click();
       }
-      if (m === "credito" && !datos.clienteId) {
-        f.querySelector("#errCobro").textContent = "Selecciona el cliente para la venta a crédito.";
-        return;
-      }
+    });
+    f.querySelector("#confirmar").addEventListener("click", async () => {
+      const pagos = leer().filter((p) => p.monto > 0);
+      const pagado = pagos.reduce((s, p) => s + p.monto, 0);
+      const efectivo = pagos.filter((p) => p.metodo === "efectivo").reduce((s, p) => s + p.monto, 0);
+      const credito = pagos.filter((p) => p.metodo === "credito").reduce((s, p) => s + p.monto, 0);
+      const cliente = f.querySelector("[name=cliente]").value;
+      const err = f.querySelector("#errCobro");
+      if (!pagos.length) return (err.textContent = "Agrega al menos una forma de pago.");
+      if (pagado < total) return (err.textContent = `Faltan ${formatoCOP(total - pagado)} por cobrar.`);
+      const cambio = pagado - total;
+      if (cambio > efectivo) return (err.textContent = "El cambio solo se puede devolver en efectivo. Ajusta los montos.");
+      if (credito > 0 && !cliente) return (err.textContent = "Selecciona el cliente para la parte a crédito.");
+      const pago = {
+        pagos,
+        metodo: pagos.length > 1 ? "mixto" : pagos[0].metodo,
+        medio: pagos.find((p) => p.metodo === "transferencia")?.medio || "",
+        referencia: pagos.find((p) => p.metodo === "transferencia")?.referencia || "",
+        recibido: efectivo,
+        cambio,
+        credito,
+        clienteId: cliente,
+      };
       try {
-        const venta = await procesarVenta(datos, total);
+        const venta = await procesarVenta(pago, total);
+        ultimaVenta = venta;
+        if (window.__config?.cajonAuto && pagos.some((p) => p.metodo === "efectivo")) abrirCajon();
         dlg.close();
-        carrito = [];
+        tickets.splice(activo, 1);
+        if (!tickets.length) { numTicket++; tickets.push({ nombre: `Ticket ${numTicket}`, items: [], clienteId: "", mayoreo: false, pendiente: false }); }
+        activo = Math.min(activo, tickets.length - 1);
+        seleccion = -1;
         pintar();
-        ultima.textContent = `Venta #${venta.id.slice(0, 6)} registrada · cambio ${formatoCOP(venta.cambio)}`;
+        ultima.textContent = `Venta #${venta.id.slice(0, 6)} registrada · ${cambio > 0 ? "cambio " + formatoCOP(cambio) : "sin cambio"}`;
         codigo.focus();
-      } catch (err) {
-        f.querySelector("#errCobro").textContent = err.message;
+      } catch (e2) {
+        err.textContent = e2.message;
       }
     });
     dlg.addEventListener("close", () => dlg.remove());
     dlg.showModal();
+    agregarLinea({ metodo: "efectivo", monto: total });
+    recalcular();
   }
 
   // Transacción: valida existencias, descuenta inventario, guarda la venta, sus movimientos
   // y, si es a crédito, aumenta el saldo del cliente.
   async function procesarVenta(pago, total) {
     const dia = hoyISO();
-    const items = carrito.map((i) => ({ ...i, importe: i.precio * i.cantidad }));
-    const ganancia = items.reduce((s, i) => s + gananciaUnitaria(i.precio, i.costo) * i.cantidad, 0);
-    const cambio = pago.metodo === "efectivo" ? Math.max(0, pago.recibido - total) : 0;
+    const items = car().map((i) => {
+      const { importe, promo } = infoLinea(i);
+      return { ...i, importe, promocion: promo ? reglaPromo(promo, formatoCOP) : "" };
+    });
+    // Ganancia real: lo cobrado en la línea (con promoción) menos el costo de lo vendido.
+    const ganancia = items.reduce((s, i) => s + (i.importe - (Number(i.costo) || 0) * i.cantidad), 0);
+    const cambio = pago.cambio || 0;
     const impuesto = impuestoIncluido(total);
     const cliente = pago.clienteId ? clientes.find((c) => c.id === pago.clienteId) : null;
     let ventaId = "";
@@ -297,16 +563,16 @@ export function renderVentas(vista) {
       ventaId = ventaRef.id;
       tx.set(ventaRef, {
         items: items.map((i) => ({
-          productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion,
-          precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: i.importe,
+          productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, departamento: i.departamento || "Sin Departamento",
+          precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: i.importe, promocion: i.promocion || "",
         })),
-        total, ganancia, cambio, impuesto, cajero: window.__cajero?.nombre || "",
-        metodo: pago.metodo, medio: pago.medio, referencia: pago.referencia, recibido: pago.recibido,
+        total, ganancia, cambio, impuesto,
+        metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, recibido: pago.recibido,
         clienteId: cliente?.id || "", clienteNombre: cliente?.nombre || "",
         origen: "pc", cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
       });
 
-      if (clienteRef) tx.update(clienteRef, { saldo: saldoAnt + total });
+      if (clienteRef && pago.credito > 0) tx.update(clienteRef, { saldo: saldoAnt + pago.credito });
 
       for (const { ref, ex, it } of leidos) {
         tx.update(ref, { existencia: ex - it.cantidad });
@@ -319,7 +585,7 @@ export function renderVentas(vista) {
       }
     });
 
-    const venta = { id: ventaId, total, cambio, metodo: pago.metodo, medio: pago.medio, referencia: pago.referencia, dia, items };
+    const venta = { id: ventaId, total, cambio, recibido: pago.recibido, metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, dia, items, impuesto, cajero: window.__cajero?.nombre || "", fechaTexto: fechaHoraTexto() };
     // Respaldo local en la PC (Documentos\mitienda-respaldos\AAAA-MM-DD).
     await window.mitienda?.guardarRespaldo?.(`venta-${ventaId}.json`, { ...venta, fechaTexto: fechaHoraTexto() });
     return venta;

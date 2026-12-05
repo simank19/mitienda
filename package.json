@@ -7,13 +7,24 @@
     "build": "esbuild renderer/app.js --bundle --format=iife --outfile=renderer/dist/app.js && npm run build:web",
     "build:web": "cp renderer/logo.svg web/logo.svg && esbuild web/app.js --bundle --format=iife --outfile=web/dist/app.js",
     "start": "npm run build && electron .",
-    "dist": "npm run build && electron-builder --win --publish never"
+    "dist": "npm run build && electron-builder --win --publish never",
+    "release": "npm run build && electron-builder --win --publish always"
   },
   "build": {
     "appId": "com.mitienda.app",
     "productName": "mitienda",
-    "files": ["main.js", "preload.js", "renderer/**/*", "!renderer/dist/*.map"],
-    "publish": null,
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "!renderer/dist/*.map"
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "simank19",
+      "repo": "mitienda",
+      "releaseType": "release"
+    },
     "win": {
       "target": "nsis",
       "signAndEditExecutable": false
@@ -27,6 +38,7 @@
   },
   "dependencies": {
     "chart.js": "^4.4.0",
+    "electron-updater": "^6.8.11",
     "firebase": "^11.0.0",
     "qrcode": "^1.5.4",
     "xlsx": "^0.18.5"

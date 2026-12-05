@@ -3,7 +3,8 @@
 import {
   collection, doc, getDoc, onSnapshot, writeBatch, increment, serverTimestamp,
 } from "firebase/firestore";
-import { db } from "../renderer/firebase.js";
+import { db, sesionLista } from "../renderer/firebase.js";
+import { promoVigente, importeConPromo, reglaPromo } from "../renderer/promos.js";
 
 const app = document.getElementById("app");
 const cajaId = new URLSearchParams(location.search).get("caja");
@@ -14,8 +15,15 @@ const fechaHora = () => new Date().toLocaleString("es-CO", { dateStyle: "short",
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 let productos = [];
+let promos = [];
 let carrito = []; // {productoId, codigo, descripcion, precio, costo, existencia, cantidad}
 let stopScan = null;
+
+// Importe de una línea con la promoción vigente hoy (si la hay).
+function infoLinea(i) {
+  const promo = promoVigente(promos, i.productoId, hoy());
+  return { ...importeConPromo(i.precio, i.cantidad, promo), promo };
+}
 
 if (!cajaId) {
   app.innerHTML = `<div class="aviso">Escanea el código QR que aparece en la caja de la PC para vincular este celular.</div>`;
@@ -26,6 +34,7 @@ if (!cajaId) {
 async function iniciar() {
   let caja;
   try {
+    await sesionLista;
     caja = await getDoc(doc(db, "cajas", cajaId));
   } catch (e) {
     app.innerHTML = `<div class="aviso">No hay conexión para verificar la caja. Intenta con internet.</div>`;
@@ -39,11 +48,15 @@ async function iniciar() {
     productos = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.activo !== false);
     pintar();
   });
+  onSnapshot(collection(db, "promociones"), (snap) => {
+    promos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    pintar();
+  });
   pintar();
 }
 
 function pintar() {
-  const total = carrito.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  const total = carrito.reduce((s, i) => s + infoLinea(i).importe, 0);
   app.innerHTML = `
     <div class="fila">
       <input id="codigo" placeholder="Código de barras" inputmode="numeric" />
@@ -52,13 +65,13 @@ function pintar() {
     </div>
     <p id="msg" class="alerta"></p>
     <div class="lista">
-      ${carrito.map((i) => `<div class="item">
-        <div><strong>${esc(i.descripcion)}</strong><br><small>${formato(i.precio)} × ${i.cantidad}</small></div>
+      ${carrito.map((i) => { const li = infoLinea(i); return `<div class="item">
+        <div><strong>${esc(i.descripcion)}</strong><br><small>${formato(i.precio)} × ${i.cantidad} = ${formato(li.importe)}${li.promo ? ` · ${esc(reglaPromo(li.promo, formato))}` : ""}</small></div>
         <div class="acc">
           <button data-a="menos" data-id="${i.productoId}">−</button>
           <button data-a="mas" data-id="${i.productoId}">+</button>
           <button data-a="quitar" data-id="${i.productoId}">×</button>
-        </div></div>`).join("") || `<div class="vacio">Sin artículos</div>`}
+        </div></div>`; }).join("") || `<div class="vacio">Sin artículos</div>`}
     </div>
     <div class="cobro">
       <div class="total">${formato(total)}</div>
@@ -159,7 +172,7 @@ async function escanear(onCodigo) {
 // El lote queda en cola si no hay internet y se envía al reconectar.
 function cobrar(msg) {
   msg.textContent = "";
-  const total = carrito.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  const total = carrito.reduce((s, i) => s + infoLinea(i).importe, 0);
   const metodoPago = document.getElementById("metodo").value;
   const recibido = metodoPago === "efectivo" ? Number(document.getElementById("recibido")?.value) || 0 : total;
   if (metodoPago === "efectivo" && recibido < total) {
@@ -176,11 +189,14 @@ function cobrar(msg) {
 
   const dia = hoy();
   const cambio = metodoPago === "efectivo" ? Math.max(0, recibido - total) : 0;
-  const ganancia = carrito.reduce((s, i) => s + (i.precio - i.costo) * i.cantidad, 0);
+  const ganancia = carrito.reduce((s, i) => s + (infoLinea(i).importe - (Number(i.costo) || 0) * i.cantidad), 0);
   const batch = writeBatch(db);
   const ventaRef = doc(collection(db, "ventas"));
   batch.set(ventaRef, {
-    items: carrito.map((i) => ({ productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: i.precio * i.cantidad })),
+    items: carrito.map((i) => {
+      const li = infoLinea(i);
+      return { productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: li.importe, promocion: li.promo ? reglaPromo(li.promo, formato) : "" };
+    }),
     total, ganancia, cambio, metodo: metodoPago,
     medio: metodoPago === "transferencia" ? document.getElementById("medio")?.value || "" : "",
     referencia: metodoPago === "transferencia" ? document.getElementById("referencia")?.value.trim() || "" : "",
