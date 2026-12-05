@@ -1,5 +1,8 @@
-import { collection, doc, onSnapshot, runTransaction, serverTimestamp } from "firebase/firestore";
-import { db } from "../firebase.js";
+import {
+  collection, doc, onSnapshot, query, where, runTransaction, serverTimestamp, setDoc,
+} from "firebase/firestore";
+import QRCode from "qrcode";
+import { db, WEB_URL } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 import { gananciaUnitaria } from "../costos.js";
 
@@ -25,6 +28,7 @@ export function renderVentas(vista) {
         <div class="total" id="total">$0</div>
         <button class="btn" id="cobrar" style="width:100%">F12 · Cobrar</button>
         <button class="btn sec" id="cancelar" style="width:100%;margin-top:8px">Cancelar venta</button>
+        <button class="btn sec" id="vincular" style="width:100%;margin-top:8px">Vincular celular (QR)</button>
         <p id="ultima" style="color:var(--suave);font-size:13px"></p>
       </div>
     </div>`;
@@ -36,13 +40,29 @@ export function renderVentas(vista) {
   const ultima = vista.querySelector("#ultima");
 
   let productos = [];
+  let clientes = [];
+  let primeraCarga = true;
   let carrito = []; // {productoId, codigo, descripcion, precio, costo, existencia, cantidad}
 
-  const unsub = onSnapshot(collection(db, "productos"), (snap) => {
-    productos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  });
+  const unsubs = [
+    onSnapshot(collection(db, "productos"), (snap) => {
+      productos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    }),
+    onSnapshot(collection(db, "clientes"), (snap) => {
+      clientes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    }),
+    // Ventas hechas desde el celular: se guarda su respaldo en la PC al llegar.
+    onSnapshot(query(collection(db, "ventas"), where("origen", "==", "celular"), where("dia", "==", hoyISO())), (snap) => {
+      if (primeraCarga) { primeraCarga = false; return; }
+      snap.docChanges().forEach((ch) => {
+        if (ch.type === "added" && !snap.metadata.fromCache) {
+          window.mitienda?.guardarRespaldo?.(`venta-celular-${ch.doc.id}.json`, { id: ch.doc.id, ...ch.doc.data() });
+        }
+      });
+    }),
+  ];
   window.__unsubVista?.();
-  window.__unsubVista = unsub;
+  window.__unsubVista = () => unsubs.forEach((u) => u());
   window.__f12 = () => cobrar();
 
   codigo.addEventListener("keydown", (e) => {
@@ -57,6 +77,7 @@ export function renderVentas(vista) {
     codigo.focus();
   });
   vista.querySelector("#cobrar").addEventListener("click", cobrar);
+  vista.querySelector("#vincular").addEventListener("click", vincularCelular);
 
   tbody.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-a]");
@@ -112,8 +133,7 @@ export function renderVentas(vista) {
       <td class="num">${formatoCOP(i.precio * i.cantidad)}</td>
       <td><button class="btn peligro" data-a="quitar" data-id="${i.productoId}">×</button></td>
     </tr>`).join("") || `<tr><td colspan="6">Sin artículos. Escanea un producto para empezar.</td></tr>`;
-    const total = totalCarrito();
-    vista.querySelector("#total").textContent = formatoCOP(total);
+    vista.querySelector("#total").textContent = formatoCOP(totalCarrito());
     vista.querySelector("#nprod").textContent = carrito.reduce((s, i) => s + i.cantidad, 0);
   }
 
@@ -121,7 +141,27 @@ export function renderVentas(vista) {
     return carrito.reduce((s, i) => s + i.precio * i.cantidad, 0);
   }
 
-  // ---- Cobro: efectivo, transferencia (medio y referencia) o tarjeta ----
+  // ---- Vincular celular: crea una caja y muestra el QR ----
+  async function vincularCelular() {
+    const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+    await setDoc(doc(db, "cajas", id), { activa: true, creada: serverTimestamp(), origen: "pc" });
+    const url = `${WEB_URL}/?caja=${id}`;
+    const png = await QRCode.toDataURL(url, { width: 280, margin: 2 });
+    const dlg = document.createElement("dialog");
+    dlg.innerHTML = `
+      <div class="card" style="text-align:center;min-width:320px">
+        <h3 style="margin-top:0">Vincula tu celular</h3>
+        <img src="${png}" alt="QR de la caja" style="background:#fff;padding:8px;border-radius:8px" />
+        <p style="font-size:13px;color:var(--suave);word-break:break-all">${url}</p>
+        <p style="font-size:13px">Escanea el QR con la cámara del celular. El celular queda anclado a esta caja.</p>
+        <button class="btn" value="cancel" style="margin-top:8px">Cerrar</button>
+      </div>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener("close", () => dlg.remove());
+    dlg.showModal();
+  }
+
+  // ---- Cobro: efectivo, transferencia (medio y referencia), tarjeta o crédito a cliente ----
   function cobrar() {
     msg.textContent = "";
     if (!carrito.length) {
@@ -139,6 +179,7 @@ export function renderVentas(vista) {
               <option value="efectivo">Efectivo</option>
               <option value="transferencia">Transferencia</option>
               <option value="tarjeta">Tarjeta</option>
+              <option value="credito">Crédito (fiado)</option>
             </select>
           </label>
           <label class="solo-transf" hidden>Medio
@@ -147,6 +188,12 @@ export function renderVentas(vista) {
           <label class="solo-transf" hidden>Referencia (opcional)<input name="referencia" /></label>
           <label class="solo-efec">Recibido (COP)<input name="recibido" type="number" min="0" step="1" value="${total}" /></label>
           <label class="solo-efec">Cambio<input name="cambio" disabled /></label>
+          <label class="solo-cred" hidden>Cliente
+            <select name="cliente">
+              <option value="">Selecciona…</option>
+              ${clientes.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join("")}
+            </select>
+          </label>
         </div>
         <p class="alerta" id="errCobro"></p>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
@@ -164,10 +211,10 @@ export function renderVentas(vista) {
       const m = metodo.value;
       f.querySelectorAll(".solo-transf").forEach((el) => (el.hidden = m !== "transferencia"));
       f.querySelectorAll(".solo-efec").forEach((el) => (el.hidden = m !== "efectivo"));
+      f.querySelectorAll(".solo-cred").forEach((el) => (el.hidden = m !== "credito"));
     };
     const recalcCambio = () => {
-      const c = (Number(recibido.value) || 0) - total;
-      cambio.value = formatoCOP(Math.max(0, c));
+      cambio.value = formatoCOP(Math.max(0, (Number(recibido.value) || 0) - total));
     };
     metodo.addEventListener("change", ajustarCampos);
     recibido.addEventListener("input", recalcCambio);
@@ -176,20 +223,25 @@ export function renderVentas(vista) {
 
     f.querySelector("#confirmar").addEventListener("click", async () => {
       const d = new FormData(f);
+      const m = d.get("metodo");
       const datos = {
-        metodo: d.get("metodo"),
-        medio: d.get("metodo") === "transferencia" ? d.get("medio") : "",
-        referencia: d.get("metodo") === "transferencia" ? String(d.get("referencia") || "").trim() : "",
-        recibido: d.get("metodo") === "efectivo" ? Number(d.get("recibido")) || 0 : total,
+        metodo: m,
+        medio: m === "transferencia" ? d.get("medio") : "",
+        referencia: m === "transferencia" ? String(d.get("referencia") || "").trim() : "",
+        recibido: m === "efectivo" ? Number(d.get("recibido")) || 0 : total,
+        clienteId: m === "credito" ? d.get("cliente") : "",
       };
-      if (datos.metodo === "efectivo" && datos.recibido < total) {
+      if (m === "efectivo" && datos.recibido < total) {
         f.querySelector("#errCobro").textContent = "El efectivo recibido no alcanza para el total.";
+        return;
+      }
+      if (m === "credito" && !datos.clienteId) {
+        f.querySelector("#errCobro").textContent = "Selecciona el cliente para la venta a crédito.";
         return;
       }
       try {
         const venta = await procesarVenta(datos, total);
         dlg.close();
-        dlg.remove();
         carrito = [];
         pintar();
         ultima.textContent = `Venta #${venta.id.slice(0, 6)} registrada · cambio ${formatoCOP(venta.cambio)}`;
@@ -202,13 +254,14 @@ export function renderVentas(vista) {
     dlg.showModal();
   }
 
-  // Transacción: valida existencias, descuenta inventario, guarda la venta y sus movimientos.
-  // Requiere conexión para validar el stock; si la PC está sin internet, la venta se rechaza.
+  // Transacción: valida existencias, descuenta inventario, guarda la venta, sus movimientos
+  // y, si es a crédito, aumenta el saldo del cliente.
   async function procesarVenta(pago, total) {
     const dia = hoyISO();
     const items = carrito.map((i) => ({ ...i, importe: i.precio * i.cantidad }));
     const ganancia = items.reduce((s, i) => s + gananciaUnitaria(i.precio, i.costo) * i.cantidad, 0);
     const cambio = pago.metodo === "efectivo" ? Math.max(0, pago.recibido - total) : 0;
+    const cliente = pago.clienteId ? clientes.find((c) => c.id === pago.clienteId) : null;
     let ventaId = "";
 
     await runTransaction(db, async (tx) => {
@@ -221,19 +274,28 @@ export function renderVentas(vista) {
         if (ex < it.cantidad) throw new Error(`Existencia insuficiente de ${it.descripcion} (hay ${ex}).`);
         leidos.push({ ref, ex, it });
       }
+      let clienteRef = null;
+      let saldoAnt = 0;
+      if (cliente) {
+        clienteRef = doc(db, "clientes", cliente.id);
+        const snapC = await tx.get(clienteRef);
+        saldoAnt = snapC.data()?.saldo || 0;
+      }
 
       const ventaRef = doc(collection(db, "ventas"));
       ventaId = ventaRef.id;
-      const registro = {
+      tx.set(ventaRef, {
         items: items.map((i) => ({
           productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion,
           precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: i.importe,
         })),
         total, ganancia, cambio,
         metodo: pago.metodo, medio: pago.medio, referencia: pago.referencia, recibido: pago.recibido,
-        dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
-      };
-      tx.set(ventaRef, registro);
+        clienteId: cliente?.id || "", clienteNombre: cliente?.nombre || "",
+        origen: "pc", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
+      });
+
+      if (clienteRef) tx.update(clienteRef, { saldo: saldoAnt + total });
 
       for (const { ref, ex, it } of leidos) {
         tx.update(ref, { existencia: ex - it.cantidad });
@@ -241,13 +303,13 @@ export function renderVentas(vista) {
           productoId: it.productoId, tipo: "venta", cantidad: it.cantidad, sentido: "−",
           existenciaAnterior: ex, existenciaResultante: ex - it.cantidad,
           precioVenta: it.precio, costoPromedio: it.costo,
-          motivo: `Venta #${ventaRef.id.slice(0, 6)}`, dia, fecha: serverTimestamp(), fechaTexto: fechaHoraTexto(),
+          motivo: `Venta #${ventaId.slice(0, 6)}`, dia, fecha: serverTimestamp(), fechaTexto: fechaHoraTexto(),
         });
       }
     });
 
     const venta = { id: ventaId, total, cambio, metodo: pago.metodo, medio: pago.medio, referencia: pago.referencia, dia, items };
-    // Respaldo local en la PC (se guarda en Documentos\mitienda-respaldos\AAAA-MM-DD).
+    // Respaldo local en la PC (Documentos\mitienda-respaldos\AAAA-MM-DD).
     await window.mitienda?.guardarRespaldo?.(`venta-${ventaId}.json`, { ...venta, fechaTexto: fechaHoraTexto() });
     return venta;
   }

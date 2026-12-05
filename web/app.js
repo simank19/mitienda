@@ -1,0 +1,208 @@
+// Caja del celular: se vincula con el QR de la PC (?caja=ID).
+// Usa el mismo Firestore que la PC, así que todo se sincroniza en tiempo real.
+import {
+  collection, doc, getDoc, onSnapshot, writeBatch, increment, serverTimestamp,
+} from "firebase/firestore";
+import { db } from "../renderer/firebase.js";
+
+const app = document.getElementById("app");
+const cajaId = new URLSearchParams(location.search).get("caja");
+
+const formato = (v) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(Number(v) || 0);
+const hoy = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const fechaHora = () => new Date().toLocaleString("es-CO", { dateStyle: "short", timeStyle: "medium" });
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+let productos = [];
+let carrito = []; // {productoId, codigo, descripcion, precio, costo, existencia, cantidad}
+let stopScan = null;
+
+if (!cajaId) {
+  app.innerHTML = `<div class="aviso">Escanea el código QR que aparece en la caja de la PC para vincular este celular.</div>`;
+} else {
+  iniciar();
+}
+
+async function iniciar() {
+  let caja;
+  try {
+    caja = await getDoc(doc(db, "cajas", cajaId));
+  } catch (e) {
+    app.innerHTML = `<div class="aviso">No hay conexión para verificar la caja. Intenta con internet.</div>`;
+    return;
+  }
+  if (!caja.exists() || caja.data().activa === false) {
+    app.innerHTML = `<div class="aviso">Esta caja no está activa. Genera un nuevo QR desde la PC.</div>`;
+    return;
+  }
+  onSnapshot(collection(db, "productos"), (snap) => {
+    productos = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.activo !== false);
+    pintar();
+  });
+  pintar();
+}
+
+function pintar() {
+  const total = carrito.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  app.innerHTML = `
+    <div class="fila">
+      <input id="codigo" placeholder="Código de barras" inputmode="numeric" />
+      <button id="escanear" class="btn sec" title="Escanear con cámara">📷</button>
+      <button id="agregar" class="btn">Agregar</button>
+    </div>
+    <p id="msg" class="alerta"></p>
+    <div class="lista">
+      ${carrito.map((i) => `<div class="item">
+        <div><strong>${esc(i.descripcion)}</strong><br><small>${formato(i.precio)} × ${i.cantidad}</small></div>
+        <div class="acc">
+          <button data-a="menos" data-id="${i.productoId}">−</button>
+          <button data-a="mas" data-id="${i.productoId}">+</button>
+          <button data-a="quitar" data-id="${i.productoId}">×</button>
+        </div></div>`).join("") || `<div class="vacio">Sin artículos</div>`}
+    </div>
+    <div class="cobro">
+      <div class="total">${formato(total)}</div>
+      <select id="metodo">
+        <option value="efectivo">Efectivo</option>
+        <option value="transferencia">Transferencia</option>
+        <option value="tarjeta">Tarjeta</option>
+      </select>
+      <div id="extra"></div>
+      <button id="cobrar" class="btn grande" ${carrito.length ? "" : "disabled"}>Cobrar</button>
+      <button id="vaciar" class="btn sec">Vaciar</button>
+    </div>
+    <div id="video" hidden></div>`;
+
+  const codigo = document.getElementById("codigo");
+  const msg = document.getElementById("msg");
+  const metodo = document.getElementById("metodo");
+  const extra = document.getElementById("extra");
+
+  const pintarExtra = () => {
+    if (metodo.value === "efectivo") {
+      extra.innerHTML = `<input id="recibido" type="number" min="0" step="1" placeholder="Recibido (COP)" />`;
+    } else if (metodo.value === "transferencia") {
+      extra.innerHTML = `<select id="medio"><option>Nequi</option><option>Daviplata</option><option>Bre-B</option><option>Otro</option></select>
+        <input id="referencia" placeholder="Referencia (opcional)" />`;
+    } else extra.innerHTML = "";
+  };
+  metodo.addEventListener("change", pintarExtra);
+  pintarExtra();
+
+  const agregar = (texto) => {
+    msg.textContent = "";
+    const p = productos.find((x) => (x.codigo || "") === String(texto).trim());
+    if (!p) { msg.textContent = `No existe el código ${texto}.`; return; }
+    const existente = carrito.find((i) => i.productoId === p.id);
+    const nuevaCant = (existente?.cantidad || 0) + 1;
+    if (nuevaCant > (p.existencia || 0)) { msg.textContent = `Solo hay ${p.existencia || 0} de ${p.descripcion}.`; return; }
+    if (existente) existente.cantidad = nuevaCant;
+    else carrito.push({ productoId: p.id, codigo: p.codigo, descripcion: p.descripcion, precio: p.precio || 0, costo: p.costo || 0, existencia: p.existencia || 0, cantidad: 1 });
+    pintar();
+  };
+
+  document.getElementById("agregar").onclick = () => agregar(codigo.value);
+  codigo.addEventListener("keydown", (e) => { if (e.key === "Enter") agregar(codigo.value); });
+  document.getElementById("escanear").onclick = () => escanear(agregar);
+  document.getElementById("vaciar").onclick = () => { carrito = []; pintar(); };
+  document.getElementById("cobrar").onclick = () => cobrar(msg);
+  app.querySelectorAll(".acc button").forEach((b) => b.onclick = () => {
+    const i = carrito.find((x) => x.productoId === b.dataset.id);
+    if (!i) return;
+    if (b.dataset.a === "mas" && i.cantidad < i.existencia) i.cantidad++;
+    if (b.dataset.a === "menos") i.cantidad = Math.max(1, i.cantidad - 1);
+    if (b.dataset.a === "quitar") carrito = carrito.filter((x) => x !== i);
+    pintar();
+  });
+  codigo.focus();
+}
+
+// Lector de códigos con la cámara (BarcodeDetector en Chrome de Android).
+async function escanear(onCodigo) {
+  if (!("BarcodeDetector" in window)) {
+    alert("Este navegador no tiene lector de cámara. Escribe el código.");
+    return;
+  }
+  const detector = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "code_128", "qr_code"] });
+  const cont = document.getElementById("video");
+  cont.hidden = false;
+  cont.innerHTML = `<video playsinline style="width:100%;border-radius:10px"></video>
+    <button class="btn sec" id="cerrarCam">Cerrar cámara</button>`;
+  const video = cont.querySelector("video");
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  video.srcObject = stream;
+  await video.play();
+  let activo = true;
+  const cerrar = () => {
+    activo = false;
+    stream.getTracks().forEach((t) => t.stop());
+    cont.hidden = true;
+    cont.innerHTML = "";
+  };
+  cont.querySelector("#cerrarCam").onclick = cerrar;
+  const bucle = async () => {
+    if (!activo) return;
+    try {
+      const codigos = await detector.detect(video);
+      if (codigos.length) {
+        onCodigo(codigos[0].rawValue);
+        cerrar();
+        return;
+      }
+    } catch (_) { /* cuadro sin código */ }
+    setTimeout(bucle, 300);
+  };
+  bucle();
+}
+
+// Cobro: descuenta inventario, guarda la venta y sus movimientos en un solo lote.
+// El lote queda en cola si no hay internet y se envía al reconectar.
+function cobrar(msg) {
+  msg.textContent = "";
+  const total = carrito.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  const metodoPago = document.getElementById("metodo").value;
+  const recibido = metodoPago === "efectivo" ? Number(document.getElementById("recibido")?.value) || 0 : total;
+  if (metodoPago === "efectivo" && recibido < total) {
+    msg.textContent = "El efectivo recibido no alcanza para el total.";
+    return;
+  }
+  for (const i of carrito) {
+    const p = productos.find((x) => x.id === i.productoId);
+    if (!p || (p.existencia || 0) < i.cantidad) {
+      msg.textContent = `Existencia insuficiente de ${i.descripcion}.`;
+      return;
+    }
+  }
+
+  const dia = hoy();
+  const cambio = metodoPago === "efectivo" ? Math.max(0, recibido - total) : 0;
+  const ganancia = carrito.reduce((s, i) => s + (i.precio - i.costo) * i.cantidad, 0);
+  const batch = writeBatch(db);
+  const ventaRef = doc(collection(db, "ventas"));
+  batch.set(ventaRef, {
+    items: carrito.map((i) => ({ productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: i.precio * i.cantidad })),
+    total, ganancia, cambio, metodo: metodoPago,
+    medio: metodoPago === "transferencia" ? document.getElementById("medio")?.value || "" : "",
+    referencia: metodoPago === "transferencia" ? document.getElementById("referencia")?.value.trim() || "" : "",
+    recibido, clienteId: "", clienteNombre: "",
+    origen: "celular", cajaId, dia, fechaTexto: fechaHora(), creado: serverTimestamp(),
+  });
+  for (const i of carrito) {
+    const p = productos.find((x) => x.id === i.productoId);
+    batch.update(doc(db, "productos", i.productoId), { existencia: increment(-i.cantidad) });
+    batch.set(doc(collection(db, "movimientos")), {
+      productoId: i.productoId, tipo: "venta", cantidad: i.cantidad, sentido: "−",
+      existenciaAnterior: p.existencia, existenciaResultante: (p.existencia || 0) - i.cantidad,
+      precioVenta: i.precio, costoPromedio: i.costo,
+      motivo: `Venta celular #${ventaRef.id.slice(0, 6)}`, dia, fecha: serverTimestamp(), fechaTexto: fechaHora(),
+    });
+  }
+  batch.commit(); // no se espera: sin internet queda en cola y se envía al reconectar
+  carrito = [];
+  pintar();
+  const aviso = document.createElement("p");
+  aviso.className = "ok";
+  aviso.textContent = `Venta registrada${cambio ? ` · cambio ${formato(cambio)}` : ""}. Se sincroniza con la PC.`;
+  app.prepend(aviso);
+  setTimeout(() => aviso.remove(), 5000);
+}

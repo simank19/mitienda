@@ -1,20 +1,26 @@
 import { renderVentas } from "./vistas/ventas.js";
+import { renderClientes } from "./vistas/clientes.js";
 import { renderProductos } from "./vistas/productos.js";
 import { renderInventario } from "./vistas/inventario.js";
-import { renderPendiente } from "./vistas/pendiente.js";
+import { renderCreditos } from "./vistas/creditos.js";
+import { renderCompras } from "./vistas/compras.js";
+import { renderConfiguracion } from "./vistas/configuracion.js";
+import { renderFacturas } from "./vistas/facturas.js";
+import { renderCorte } from "./vistas/corte.js";
+import { renderReportes } from "./vistas/reportes.js";
 
-// Mismo orden de teclas de función que el menú del punto de venta de referencia.
+// Teclas de función en el mismo orden del punto de venta de referencia.
 const MODULOS = [
   { tecla: "F1", nombre: "Ventas", render: renderVentas },
-  { tecla: "F2", nombre: "Clientes", render: renderPendiente("Clientes") },
+  { tecla: "F2", nombre: "Clientes", render: renderClientes },
   { tecla: "F3", nombre: "Productos", render: renderProductos },
   { tecla: "F4", nombre: "Inventario", render: renderInventario },
-  { tecla: "F5", nombre: "Créditos", render: renderPendiente("Créditos") },
-  { tecla: "F6", nombre: "Compras", render: renderPendiente("Compras") },
-  { tecla: "F7", nombre: "Configuración", render: renderPendiente("Configuración") },
-  { tecla: "F8", nombre: "Facturas", render: renderPendiente("Facturas") },
-  { tecla: "F9", nombre: "Corte", render: renderPendiente("Corte") },
-  { tecla: "F10", nombre: "Reportes", render: renderPendiente("Reportes") },
+  { tecla: "F5", nombre: "Créditos", render: renderCreditos },
+  { tecla: "F6", nombre: "Compras", render: renderCompras },
+  { tecla: "F7", nombre: "Configuración", render: renderConfiguracion },
+  { tecla: "F8", nombre: "Facturas", render: renderFacturas },
+  { tecla: "F9", nombre: "Corte", render: renderCorte },
+  { tecla: "F10", nombre: "Reportes", render: renderReportes },
 ];
 
 const TEMAS = [["oscuro", "Oscuro"], ["claro", "Claro"], ["azul", "Azul"], ["verde", "Verde"]];

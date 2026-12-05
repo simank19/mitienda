@@ -15,6 +15,9 @@ const firebaseConfig = {
   appId: "1:614053050022:web:70c3ad4955fe1ac25ea667",
 };
 
+// Dirección de la caja del celular (Firebase Hosting). Se confirma al desplegar.
+export const WEB_URL = "https://mitienda-4c153.web.app";
+
 export const firebaseApp = initializeApp(firebaseConfig);
 
 // Firestore con caché local persistente: la app funciona sin internet
