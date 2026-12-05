@@ -6,7 +6,23 @@
   "scripts": {
     "build": "esbuild renderer/app.js --bundle --format=iife --outfile=renderer/dist/app.js",
     "start": "npm run build && electron .",
-    "dist": "npm run build && electron-builder --win"
+    "dist": "npm run build && electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "com.mitienda.app",
+    "productName": "mitienda",
+    "files": ["main.js", "renderer/**/*", "!renderer/dist/*.map"],
+    "publish": null,
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   },
   "dependencies": {
     "firebase": "^11.0.0",
