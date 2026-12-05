@@ -1,8 +1,9 @@
-import { collection, onSnapshot, query, where, getDocs } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, porcionesPago, etiquetaPago } from "../util.js";
 import { htmlTicket } from "../ticket.js";
 import { exportarVentasExcel } from "./caja.js";
+import { emitirFactura, construirDocumento, problemasDocumento } from "../facturacion/index.js";
 
 export function renderFacturas(vista) {
   vista.innerHTML = `
@@ -66,9 +67,50 @@ export function renderFacturas(vista) {
       const v = ventas.find((x) => x.id === ver.dataset.v);
       detalle.hidden = false;
       detalle.innerHTML = detalleHTML(v);
+      estadoFE(v);
     }
     if (imp) imprimirTicket(ventas.find((x) => x.id === imp.dataset.p));
   });
+
+  detalle.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-fe]");
+    if (b) emitirFE(ventas.find((x) => x.id === b.dataset.fe));
+  });
+
+  // Muestra si la venta ya tiene factura electrónica emitida o el botón para emitirla.
+  async function estadoFE(v) {
+    const el = detalle.querySelector("#estadoFE");
+    if (!el || !v) return;
+    let emitida = null;
+    try {
+      const snap = await getDoc(doc(db, "facturasElectronicas", v.id));
+      emitida = snap.exists() ? snap.data() : null;
+    } catch (_) { /* sin datos en caché: se muestra el botón */ }
+    el.innerHTML = emitida
+      ? `Factura electrónica emitida: <strong>${esc(emitida.numero || "")}</strong> · CUFE ${esc((emitida.cufe || "").slice(0, 12))}…`
+      : `<button class="btn sec" data-fe="${v.id}">Emitir factura electrónica</button>`;
+  }
+
+  // Arma el documento, lo valida y lo envía al proveedor configurado (si hay uno).
+  async function emitirFE(v) {
+    if (!v) return;
+    const cfg = window.__config || {};
+    try {
+      const cliente = v.clienteId ? (await getDoc(doc(db, "clientes", v.clienteId))).data() ?? null : null;
+      const documento = construirDocumento(v, cfg, cliente, "");
+      const problemas = problemasDocumento(documento);
+      if (problemas.length) return alert(problemas.join("\n"));
+      const res = await emitirFactura(documento, cfg);
+      await setDoc(doc(db, "facturasElectronicas", v.id), {
+        ventaId: v.id, numero: res.numero || "", cufe: res.cufe || "", urlPdf: res.urlPdf || "",
+        total: documento.totales.total, emitida: serverTimestamp(),
+      });
+      alert(`Factura electrónica ${res.numero || ""} emitida.`);
+      estadoFE(v);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
 
   // Pestañas de Facturación.
   vista.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
@@ -121,7 +163,8 @@ function detalleHTML(v) {
       <td class="num">${formatoCOP(i.precio)}</td><td class="num">${i.cantidad}</td><td class="num">${formatoCOP(i.importe)}</td></tr>`).join("")}
     </tbody></table>
     <p><strong>Total: ${formatoCOP(v.total)}</strong> · ${v.metodo}${v.medio ? " (" + esc(v.medio) + ")" : ""}${v.referencia ? " · ref. " + esc(v.referencia) : ""}
-    ${v.metodo === "efectivo" ? " · cambio " + formatoCOP(v.cambio) : ""}${v.impuesto ? " · impuesto incluido " + formatoCOP(v.impuesto) : ""}</p>`;
+    ${v.metodo === "efectivo" ? " · cambio " + formatoCOP(v.cambio) : ""}${v.impuesto ? " · impuesto incluido " + formatoCOP(v.impuesto) : ""}</p>
+    <p id="estadoFE" style="margin-bottom:0"></p>`;
 }
 
 // Usa la impresora configurada (sin ventana de diálogo) o, si no hay, el diálogo de impresión.

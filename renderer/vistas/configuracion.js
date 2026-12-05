@@ -29,7 +29,7 @@ const OPCIONES = [
   ["General", "Opciones habilitadas", "Pendiente", null, "Activar o desactivar funciones del menú."],
   ["General", "Cajeros", "Listo", "Cajeros", "Agregar, quitar y dar acceso con usuario y contraseña."],
   ["General", "Base de Datos", "Listo", "Nube de mitienda", "Datos en la nube de Firebase; respaldos en la PC."],
-  ["General", "Facturación", "Pendiente", null, "Factura electrónica DIAN requiere proveedor tecnológico."],
+  ["General", "Facturación", "Pendiente", null, "Documento listo para la DIAN. Falta conectar el proveedor tecnológico."],
   ["General", "Modificar Folios", "Pendiente", null, "Cambiar la numeración de tickets y facturas."],
   ["General", "Administrar Cajas", "Pendiente", null, "Varias cajas físicas con su propio cajero."],
   ["Personalización", "Logotipo del Programa", "Listo", "Datos de la tienda", "Logotipo para el ticket y la pantalla."],
