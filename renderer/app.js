@@ -28,6 +28,12 @@ const MODULOS = [
 ];
 const INDICE_CORTE = 8; // F9
 
+// Icono de cada pestaña del menú.
+const ICONOS = {
+  Ventas: "🧾", Clientes: "👥", Productos: "🏷️", Inventario: "📦", "Créditos": "💳",
+  Compras: "🛒", "Configuración": "⚙️", Facturas: "📄", Corte: "🧮", Reportes: "📊",
+};
+
 const TEMAS = [["oscuro", "Oscuro"], ["claro", "Claro"], ["azul", "Azul"], ["verde", "Verde"]];
 
 const menu = document.getElementById("menu");
@@ -87,7 +93,7 @@ async function iniciarSesion() {
 let moduloActual = 0;
 function activar(indice) {
   moduloActual = indice;
-  window.__f12 = null; // solo Ventas usa F12
+  window.__cobrar = null; // solo Ventas cobra (F11 con ticket, F12 sin ticket)
   window.__unsubVista?.();
   window.__unsubVista = null;
   const modulo = MODULOS[indice];
@@ -98,27 +104,27 @@ function activar(indice) {
 
 MODULOS.forEach((m, i) => {
   const b = document.createElement("button");
-  b.innerHTML = `<kbd>${m.tecla}</kbd>${m.nombre}`;
+  b.innerHTML = `<kbd>${m.tecla}</kbd><span class="ico" aria-hidden="true">${ICONOS[m.nombre] || ""}</span>${m.nombre}`;
   b.onclick = () => activar(i);
   menu.appendChild(b);
 });
 
-// F11 y F12 abren el cobro (desde cualquier pantalla, lleva a Ventas si hace falta).
-function cobrarDesdeTecla() {
-  if (!window.__f12) activar(0);
-  window.__f12?.();
+// F11 cobra e imprime el ticket; F12 cobra sin ticket (y abre el cajón). Desde cualquier pantalla, lleva a Ventas si hace falta.
+function cobrarDesdeTecla(conTicket) {
+  if (!window.__cobrar) activar(0);
+  window.__cobrar?.(conTicket);
 }
-[["F11", "Cobrar"], ["F12", "Cobrar"]].forEach(([tecla, nombre]) => {
+[["F11", "Cobrar e imprimir", true], ["F12", "Cobrar sin ticket", false]].forEach(([tecla, nombre, conTicket]) => {
   const b = document.createElement("button");
   b.innerHTML = `<kbd>${tecla}</kbd>${nombre}`;
-  b.onclick = cobrarDesdeTecla;
+  b.onclick = () => cobrarDesdeTecla(conTicket);
   menu.appendChild(b);
 });
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "F11" || e.key === "F12") {
     e.preventDefault();
-    cobrarDesdeTecla();
+    cobrarDesdeTecla(e.key === "F11");
     return;
   }
   // En Ventas, F5 a F10 son de la venta (cambiar, pendiente, entradas, salidas, verificador, buscar).

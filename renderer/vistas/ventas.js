@@ -40,7 +40,7 @@ export function renderVentas(vista) {
         <button class="btn sec" id="kInsVarios" title="Artículo varios (sin código)">INS Varios</button>
         <button class="btn sec" id="kCtrlP" title="Artículo común">CTRL+P Art. Común</button>
         <button class="btn sec" id="kF10" title="Buscar producto">F10 Buscar</button>
-        <button class="btn sec" id="kF11" title="Precio de mayoreo en este ticket (F11 cobra)">Mayoreo</button>
+        <button class="btn sec" id="kF11" title="Precio de mayoreo en este ticket">Mayoreo</button>
         <button class="btn sec" id="kF7" title="Entradas de efectivo">F7 Entradas</button>
         <button class="btn sec" id="kF8" title="Salidas de efectivo">F8 Salidas</button>
         <button class="btn sec" id="kDel" title="Borrar artículo seleccionado">DEL Borrar Art.</button>
@@ -56,7 +56,8 @@ export function renderVentas(vista) {
           <p id="msg" class="alerta"></p>
         </div>
         <div class="venta-cobro">
-          <button class="btn" id="cobrar" style="width:100%;font-size:18px">F12 · Cobrar</button>
+          <button class="btn" id="cobrar" style="width:100%;font-size:18px">F11 · Cobrar e imprimir</button>
+          <button class="btn sec" id="cobrarSinTicket" style="width:100%">F12 · Cobrar sin ticket</button>
           <div class="venta-gran-total" id="total">$0</div>
           <div class="venta-otros">
             <button class="btn sec" id="btnReimprimir">Reimprimir último ticket</button>
@@ -127,10 +128,10 @@ export function renderVentas(vista) {
   ];
   window.__unsubVista?.();
   window.__unsubVista = () => unsubs.forEach((u) => u());
-  // F12: abre el cajón y luego el cobro (si hay artículos en la venta).
-  window.__f12 = () => {
-    if (car().length) abrirCajon();
-    cobrar();
+  // F11: cobra e imprime el ticket. F12: cobra sin ticket y abre el cajón (si hay artículos).
+  window.__cobrar = (conTicket) => {
+    if (!conTicket && car().length) abrirCajon();
+    cobrar(conTicket);
   };
 
   const onKey = (e) => {
@@ -177,7 +178,8 @@ export function renderVentas(vista) {
     pintar();
     codigo.focus();
   });
-  vista.querySelector("#cobrar").addEventListener("click", cobrar);
+  vista.querySelector("#cobrar").addEventListener("click", () => cobrar(true));
+  vista.querySelector("#cobrarSinTicket").addEventListener("click", () => window.__cobrar(false));
   vista.querySelector("#vincular").addEventListener("click", vincularCelular);
 
   tbody.addEventListener("click", (e) => {
@@ -362,7 +364,7 @@ export function renderVentas(vista) {
     vista.querySelector("#tituloTicket").textContent = `VENTA - ${ticketActual().nombre}${ticketActual().mayoreo ? " (Mayoreo)" : ""}`;
     const cli = clientes.find((c) => c.id === ticketActual().clienteId);
     vista.querySelector("#btnCliente").textContent = cli ? `Cliente: ${cli.nombre}` : "Asignar cliente";
-    pestanas.innerHTML = tickets.map((t, idx) => `<button class="btn sec ${idx === activo ? "activo" : ""}" data-t="${idx}">${t.nombre}${t.pendiente ? " (pendiente)" : ""}</button>`).join("");
+    pestanas.innerHTML = tickets.map((t, idx) => `<button class="btn sec ${idx === activo ? "activo" : ""}" data-t="${idx}">🧾 ${t.nombre}${t.pendiente ? " (pendiente)" : ""}</button>`).join("");
     pestanas.querySelectorAll("button[data-t]").forEach((b) => b.addEventListener("click", () => {
       activo = Number(b.dataset.t); seleccion = -1; pintar(); codigo.focus();
     }));
@@ -385,15 +387,16 @@ export function renderVentas(vista) {
         <img src="${png}" alt="QR de la caja" style="background:#fff;padding:8px;border-radius:8px" />
         <p style="font-size:13px;color:var(--suave);word-break:break-all">${url}</p>
         <p style="font-size:13px">Escanea el QR con la cámara del celular. El celular queda anclado a esta caja.</p>
-        <button class="btn" value="cancel" style="margin-top:8px">Cerrar</button>
+        <button class="btn" id="cerrarQR" style="margin-top:8px">Cerrar</button>
       </div>`;
     document.body.appendChild(dlg);
+    dlg.querySelector("#cerrarQR").addEventListener("click", () => dlg.close());
     dlg.addEventListener("close", () => dlg.remove());
     dlg.showModal();
   }
 
   // ---- Cobro con pago mixto: varias líneas (efectivo, transferencia, tarjeta, cheque, vales, crédito) ----
-  function cobrar() {
+  function cobrar(conTicket = true) {
     msg.textContent = "";
     if (!car().length) {
       msg.textContent = "No hay artículos en la venta.";
@@ -507,6 +510,7 @@ export function renderVentas(vista) {
       try {
         const venta = await procesarVenta(pago, total);
         ultimaVenta = venta;
+        if (conTicket) imprimirVenta(venta);
         if (window.__config?.cajonAuto && pagos.some((p) => p.metodo === "efectivo")) abrirCajon();
         dlg.close();
         tickets.splice(activo, 1);

@@ -99,3 +99,4 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .opcion.listo span { color: var(--ok); }
 .opcion.pend span { color: var(--alerta); }
 .promo-etiqueta { color: var(--ok); font-weight: 600; }
+.ico { margin-right: 6px; }

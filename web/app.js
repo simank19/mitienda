@@ -17,6 +17,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 let productos = [];
 let promos = [];
 let carrito = []; // {productoId, codigo, descripcion, precio, costo, existencia, cantidad}
+let numTicket = 1; // número del ticket que se está cobrando en este celular
 let stopScan = null;
 
 // Importe de una línea con la promoción vigente hoy (si la hay).
@@ -58,6 +59,7 @@ async function iniciar() {
 function pintar() {
   const total = carrito.reduce((s, i) => s + infoLinea(i).importe, 0);
   app.innerHTML = `
+    <div style="font-size:17px;font-weight:700;margin:0 0 8px">🧾 Ticket ${numTicket}</div>
     <div class="fila">
       <input id="codigo" placeholder="Código de barras" inputmode="numeric" />
       <button id="escanear" class="btn sec" title="Escanear con cámara">📷</button>
@@ -214,11 +216,13 @@ function cobrar(msg) {
     });
   }
   batch.commit(); // no se espera: sin internet queda en cola y se envía al reconectar
+  const ticketCobrado = numTicket;
+  numTicket++;
   carrito = [];
   pintar();
   const aviso = document.createElement("p");
   aviso.className = "ok";
-  aviso.textContent = `Venta registrada${cambio ? ` · cambio ${formato(cambio)}` : ""}. Se sincroniza con la PC.`;
+  aviso.textContent = `Ticket ${ticketCobrado} registrado${cambio ? ` · cambio ${formato(cambio)}` : ""}. Se sincroniza con la PC.`;
   app.prepend(aviso);
   setTimeout(() => aviso.remove(), 5000);
 }
