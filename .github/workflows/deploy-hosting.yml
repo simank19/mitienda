@@ -1,0 +1,37 @@
+name: Desplegar caja del celular (Firebase Hosting)
+
+# Se ejecuta a mano desde la pestaña Actions (botón "Run workflow").
+# Requiere el secreto FIREBASE_SERVICE_ACCOUNT_MITIENDA_4C153 (ver instrucciones).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hosting:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build caja del celular
+        run: npm run build
+
+      - name: Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MITIENDA_4C153 }}
+          channelId: live
+          projectId: mitienda-4c153
