@@ -6,7 +6,22 @@ import { db, WEB_URL } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 import { gananciaUnitaria } from "../costos.js";
 
-const MEDIOS_TRANSFERENCIA = ["Nequi", "Daviplata", "Bre-B", "Otro"];
+const MEDIOS_DEFECTO = ["Nequi", "Daviplata", "Bre-B", "Otro"];
+const medios = () => window.__config?.mediosTransferencia?.length ? window.__config.mediosTransferencia : MEDIOS_DEFECTO;
+
+// Solo muestra las formas de pago activas en Configuración.
+function formasHTML() {
+  const f = window.__config?.formasPago || {};
+  return [["efectivo", "Efectivo"], ["transferencia", "Transferencia"], ["tarjeta", "Tarjeta"], ["credito", "Crédito (fiado)"]]
+    .filter(([k]) => f[k] !== false)
+    .map(([k, t]) => `<option value="${k}">${t}</option>`).join("");
+}
+
+// Impuesto incluido en el precio: se calcula sobre el total y no cambia el monto cobrado.
+function impuestoIncluido(total) {
+  const tasa = Number(window.__config?.impuestoTasa) || 0;
+  return tasa > 0 ? Math.round((total - total / (1 + tasa / 100)) * 100) / 100 : 0;
+}
 
 export function renderVentas(vista) {
   vista.innerHTML = `
@@ -175,15 +190,10 @@ export function renderVentas(vista) {
         <h3 style="margin-top:0">Cobrar ${formatoCOP(total)}</h3>
         <div class="grid-form">
           <label>Forma de pago
-            <select name="metodo">
-              <option value="efectivo">Efectivo</option>
-              <option value="transferencia">Transferencia</option>
-              <option value="tarjeta">Tarjeta</option>
-              <option value="credito">Crédito (fiado)</option>
-            </select>
+            <select name="metodo">${formasHTML()}</select>
           </label>
           <label class="solo-transf" hidden>Medio
-            <select name="medio">${MEDIOS_TRANSFERENCIA.map((m) => `<option>${m}</option>`).join("")}</select>
+            <select name="medio">${medios().map((m) => `<option>${m}</option>`).join("")}</select>
           </label>
           <label class="solo-transf" hidden>Referencia (opcional)<input name="referencia" /></label>
           <label class="solo-efec">Recibido (COP)<input name="recibido" type="number" min="0" step="1" value="${total}" /></label>
@@ -261,6 +271,7 @@ export function renderVentas(vista) {
     const items = carrito.map((i) => ({ ...i, importe: i.precio * i.cantidad }));
     const ganancia = items.reduce((s, i) => s + gananciaUnitaria(i.precio, i.costo) * i.cantidad, 0);
     const cambio = pago.metodo === "efectivo" ? Math.max(0, pago.recibido - total) : 0;
+    const impuesto = impuestoIncluido(total);
     const cliente = pago.clienteId ? clientes.find((c) => c.id === pago.clienteId) : null;
     let ventaId = "";
 
@@ -289,10 +300,10 @@ export function renderVentas(vista) {
           productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion,
           precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: i.importe,
         })),
-        total, ganancia, cambio,
+        total, ganancia, cambio, impuesto, cajero: window.__cajero?.nombre || "",
         metodo: pago.metodo, medio: pago.medio, referencia: pago.referencia, recibido: pago.recibido,
         clienteId: cliente?.id || "", clienteNombre: cliente?.nombre || "",
-        origen: "pc", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
+        origen: "pc", cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
       });
 
       if (clienteRef) tx.update(clienteRef, { saldo: saldoAnt + total });

@@ -3,6 +3,7 @@ import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 
 export function renderCorte(vista) {
+  window.__corteListo = false;
   vista.innerHTML = `
     <h2>Corte de caja</h2>
     <div class="card" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">
@@ -27,7 +28,7 @@ export function renderCorte(vista) {
   const suscribir = () => {
     subs.splice(0).forEach((u) => u());
     subs.push(onSnapshot(query(collection(db, "ventas"), where("dia", "==", dia.value)), (s) => {
-      ventas = s.docs.map((d) => ({ id: d.id, ...d.data() })); pintar();
+      ventas = s.docs.map((d) => ({ id: d.id, ...d.data() })); window.__corteListo = true; pintar();
     }));
     subs.push(onSnapshot(query(collection(db, "compras"), where("dia", "==", dia.value)), (s) => {
       compras = s.docs.map((d) => d.data()); pintar();
@@ -45,7 +46,8 @@ export function renderCorte(vista) {
     const cambios = ventas.reduce((s, v) => s + (v.cambio || 0), 0);
     const efectivoAbonos = abonos.filter((a) => a.metodo === "efectivo").reduce((s, a) => s + (a.monto || 0), 0);
     const totalCompras = compras.reduce((s, c) => s + (c.total || 0), 0);
-    const efectivoEsperado = efectivoVentas - cambios + efectivoAbonos - totalCompras;
+    const baseInicial = window.__config?.efectivoInicial || 0;
+    const efectivoEsperado = baseInicial + efectivoVentas - cambios + efectivoAbonos - totalCompras;
     const porMetodo = {};
     ventas.forEach((v) => {
       const k = v.metodo === "transferencia" && v.medio ? `transferencia · ${v.medio}` : v.metodo;
@@ -64,7 +66,7 @@ export function renderCorte(vista) {
       <div class="card metrica"><div>Abonos de crédito</div><div class="valor">${formatoCOP(abonos.reduce((s, a) => s + (a.monto || 0), 0))}</div></div>
       <div class="card metrica"><div>Compras del día</div><div class="valor">${formatoCOP(c.totalCompras)}</div></div>
       <div class="card metrica"><div>Efectivo esperado en caja</div><div class="valor">${formatoCOP(c.efectivoEsperado)}</div>
-        <div style="color:var(--suave);font-size:12px">Efectivo de ventas − cambios + abonos en efectivo − compras</div></div>`;
+        <div style="color:var(--suave);font-size:12px">Base inicial + efectivo de ventas − cambios + abonos en efectivo − compras</div></div>`;
     formas.innerHTML = Object.entries(c.porMetodo).map(([k, v]) =>
       `<tr><td>${k}</td><td class="num">${v.n}</td><td class="num">${formatoCOP(v.t)}</td></tr>`).join("")
       || `<tr><td colspan="3">Sin ventas en este día</td></tr>`;
@@ -72,11 +74,12 @@ export function renderCorte(vista) {
 
   dia.addEventListener("change", suscribir);
 
-  vista.querySelector("#cerrar").addEventListener("click", async () => {
+  async function guardarCierre() {
     const c = calcular();
     const hora = new Date().toTimeString().slice(0, 5).replace(":", "-");
     const corte = {
       dia: dia.value, ...c, abonosTotal: abonos.reduce((s, a) => s + (a.monto || 0), 0),
+      cajero: window.__cajero?.nombre || "",
       cerradoTexto: fechaHoraTexto(), creado: serverTimestamp(),
     };
     await addDoc(collection(db, "cortes"), corte);
@@ -89,7 +92,9 @@ export function renderCorte(vista) {
     });
     msg.textContent = "Turno cerrado y respaldo guardado.";
     setTimeout(() => (msg.textContent = ""), 4000);
-  });
+  }
+  vista.querySelector("#cerrar").addEventListener("click", guardarCierre);
+  window.__cerrarTurno = guardarCierre;
 
   window.__unsubVista?.();
   window.__unsubVista = () => subs.splice(0).forEach((u) => u());

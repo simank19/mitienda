@@ -15,6 +15,7 @@ export function renderProductos(vista) {
         <label>Código de barras<input name="codigo" autofocus /></label>
         <label>Descripción<input name="descripcion" required /></label>
         <label>Departamento<input name="departamento" placeholder="Ej. Aseo" /></label>
+        <label>Unidad<select name="unidad">${(window.__config?.unidades || ["Pieza", "Kg", "Litro", "Caja", "Paquete"]).map((u) => `<option>${u}</option>`).join("")}</select></label>
         <label>Costo de compra (COP)<input name="costo" type="number" min="0" step="0.01" value="0" /></label>
         <label>Precio venta (COP)<input name="precio" type="number" min="0" step="1" required /></label>
         <label>Inventario mínimo<input name="minimo" type="number" min="0" step="1" value="3" /></label>
@@ -132,6 +133,7 @@ export function renderProductos(vista) {
       codigo: String(f.get("codigo") || "").trim(),
       descripcion: String(f.get("descripcion")).trim(),
       departamento: String(f.get("departamento") || "").trim(),
+      unidad: String(f.get("unidad") || "Pieza"),
       costo,
       precio,
       minimo: Number(f.get("minimo")) || 0,

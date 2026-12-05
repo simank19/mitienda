@@ -8,6 +8,8 @@ import { renderConfiguracion } from "./vistas/configuracion.js";
 import { renderFacturas } from "./vistas/facturas.js";
 import { renderCorte } from "./vistas/corte.js";
 import { renderReportes } from "./vistas/reportes.js";
+import { pedirLogin } from "./login.js";
+import { iniciarConfig, respaldoDiarioSiCorresponde } from "./config.js";
 
 // Teclas de función en el mismo orden del punto de venta de referencia.
 const MODULOS = [
@@ -22,6 +24,7 @@ const MODULOS = [
   { tecla: "F9", nombre: "Corte", render: renderCorte },
   { tecla: "F10", nombre: "Reportes", render: renderReportes },
 ];
+const INDICE_CORTE = 8; // F9
 
 const TEMAS = [["oscuro", "Oscuro"], ["claro", "Claro"], ["azul", "Azul"], ["verde", "Verde"]];
 
@@ -30,16 +33,52 @@ const vista = document.getElementById("vista");
 const estado = document.getElementById("estado");
 const fecha = document.getElementById("status-fecha");
 const selTema = document.getElementById("tema");
+const sesion = document.getElementById("sesion");
 
-// ---- Temas ----
-const temaGuardado = localStorage.getItem("tema") || "oscuro";
-document.documentElement.dataset.theme = temaGuardado;
+// ---- Temas: el botón Fondo alterna entre blanco (claro) y negro (oscuro) ----
+function aplicarTema(t) {
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem("tema", t);
+  selTema.value = t;
+}
 selTema.innerHTML = TEMAS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
-selTema.value = temaGuardado;
-selTema.addEventListener("change", () => {
-  document.documentElement.dataset.theme = selTema.value;
-  localStorage.setItem("tema", selTema.value);
-});
+aplicarTema(localStorage.getItem("tema") || "oscuro");
+selTema.addEventListener("change", () => aplicarTema(selTema.value));
+document.getElementById("btnFondo").onclick = () =>
+  aplicarTema(document.documentElement.dataset.theme === "claro" ? "oscuro" : "claro");
+
+// ---- Ventana y turno ----
+document.getElementById("btnMin").onclick = () => window.mitienda?.ventana?.minimizar();
+document.getElementById("btnCerrarTurno").onclick = () => {
+  if (confirm("¿Cerrar turno? Se guardará el corte y volverá el inicio de sesión.")) cerrarTurno(false);
+};
+document.getElementById("btnSalir").onclick = () => {
+  if (confirm("¿Cerrar turno y salir de mitienda?")) cerrarTurno(true);
+};
+
+async function cerrarTurno(salir) {
+  try {
+    activar(INDICE_CORTE); // el cierre usa los datos del día que muestra el Corte
+    for (let i = 0; i < 40 && !window.__corteListo; i++) await new Promise((r) => setTimeout(r, 100));
+    await window.__cerrarTurno?.();
+  } catch (err) {
+    alert("No se pudo cerrar el turno: " + err.message);
+    return;
+  }
+  if (salir) {
+    window.mitienda?.ventana?.salir();
+    return;
+  }
+  window.__cajero = null;
+  await iniciarSesion();
+}
+
+async function iniciarSesion() {
+  const c = await pedirLogin();
+  sesion.textContent = `Cajero: ${c.nombre}`;
+  await respaldoDiarioSiCorresponde().catch((err) => console.warn("Respaldo diario:", err));
+  activar(0);
+}
 
 // ---- Módulos ----
 function activar(indice) {
@@ -87,4 +126,5 @@ function actualizarFecha() {
 actualizarFecha();
 setInterval(actualizarFecha, 30000);
 
-activar(0); // Abre Ventas al iniciar
+iniciarConfig();
+iniciarSesion(); // primero inicio de sesión del cajero; luego abre Ventas

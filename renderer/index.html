@@ -15,10 +15,19 @@
     </div>
     <nav id="menu" class="menu"></nav>
     <select id="tema" class="tema" title="Tema"></select>
+    <div class="controles">
+      <button id="btnFondo" class="btn-top" title="Alternar fondo blanco o negro">◐ Fondo</button>
+      <button id="btnMin" class="btn-top" title="Minimizar">— Minimizar</button>
+      <button id="btnCerrarTurno" class="btn-top" title="Guarda el corte y vuelve al inicio de sesión">Cerrar turno</button>
+      <button id="btnSalir" class="btn-top peligro" title="Guarda el corte y cierra la aplicación">Cerrar turno y salir</button>
+    </div>
+    <span id="sesion" class="sesion"></span>
     <div id="estado" class="estado">Sin conexión</div>
   </header>
 
   <main id="vista" class="vista"></main>
+
+  <div id="login" class="login" hidden></div>
 
   <footer class="statusbar">
     <span id="status-fecha"></span>

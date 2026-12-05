@@ -18,10 +18,50 @@ ipcMain.handle("respaldo:guardar", async (_evento, nombre, datos) => {
   return ruta;
 });
 
+ipcMain.handle("ventana:minimizar", (evento) => {
+  BrowserWindow.fromWebContents(evento.sender)?.minimize();
+});
+
+ipcMain.handle("ventana:salir", () => {
+  app.quit();
+});
+
+// Impresoras instaladas en el PC.
+ipcMain.handle("impresion:listar", async (evento) => {
+  const w = BrowserWindow.fromWebContents(evento.sender);
+  const lista = await w.webContents.getPrintersAsync();
+  return lista.map((p) => p.name);
+});
+
+// Imprime el ticket en la impresora elegida (sin diálogo) o muestra el diálogo si no hay ninguna.
+ipcMain.handle("impresion:imprimir", (_evento, html, impresora, ancho) => new Promise((resolve, reject) => {
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+  w.webContents.once("did-fail-load", () => {
+    w.close();
+    reject(new Error("No se pudo preparar el ticket."));
+  });
+  w.webContents.once("did-finish-load", () => {
+    w.webContents.print({
+      silent: Boolean(impresora),
+      deviceName: impresora || undefined,
+      printBackground: true,
+      margins: { marginType: "none" },
+      pageSize: { width: Number(ancho) * 1000, height: 600000 }, // micras
+    }, (ok, motivo) => {
+      w.close();
+      if (ok) resolve(true);
+      else reject(new Error(motivo || "Impresión cancelada."));
+    });
+  });
+  w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+}));
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1366,
     height: 800,
+    fullscreen: true,
+    autoHideMenuBar: true,
     title: "mitienda",
     backgroundColor: "#0f1115",
     webPreferences: {

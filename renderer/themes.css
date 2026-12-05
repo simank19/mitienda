@@ -33,3 +33,15 @@ html[data-theme="verde"] {
 .qty button { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--borde); background: transparent; color: var(--texto); cursor: pointer; }
 .metrica .valor { font-size: 22px; font-weight: 700; }
 @media (max-width: 900px) { .ventas { grid-template-columns: 1fr; } }
+
+.controles { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.btn-top { background: transparent; color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+.btn-top:hover { border-color: var(--acento); }
+.btn-top.peligro { color: #ef4444; border-color: #ef4444; }
+.sesion { color: var(--suave); font-size: 13px; white-space: nowrap; }
+
+.login { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.login[hidden] { display: none; }
+.login-caja { background: var(--panel); color: var(--texto); border: 1px solid var(--borde); border-radius: 14px; padding: 24px; width: min(380px, 92vw); display: grid; gap: 12px; }
+.login-caja label { display: grid; gap: 4px; font-size: 14px; }
+.login-caja input { width: 100%; padding: 10px; background: #0c0e13; color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; }

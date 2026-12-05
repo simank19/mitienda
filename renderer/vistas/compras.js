@@ -11,7 +11,8 @@ export function renderCompras(vista) {
     <h2>Compras a proveedores</h2>
     <div class="card">
       <form id="form" class="grid-form">
-        <label>Proveedor<input name="proveedor" placeholder="Nombre del proveedor" /></label>
+        <label>Proveedor<input name="proveedor" list="listaProveedores" placeholder="Nombre del proveedor" />
+          <datalist id="listaProveedores">${(window.__config?.proveedores || []).map((p) => `<option value="${esc(p)}"></option>`).join("")}</datalist></label>
         <label>Producto
           <select name="producto" required><option value="">Selecciona…</option></select>
         </label>

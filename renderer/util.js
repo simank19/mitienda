@@ -1,9 +1,7 @@
+// Símbolo de moneda configurable en Configuración (por defecto $).
 export function formatoCOP(valor) {
-  return new Intl.NumberFormat("es-CO", {
-    style: "currency",
-    currency: "COP",
-    maximumFractionDigits: 0,
-  }).format(Number(valor) || 0);
+  const simbolo = window.__config?.simboloMoneda ?? "$";
+  return simbolo + new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 }).format(Number(valor) || 0);
 }
 
 export function hoyISO(d = new Date()) {
