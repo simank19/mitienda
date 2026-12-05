@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("mitienda", {
     minimizar: () => ipcRenderer.invoke("ventana:minimizar"),
     salir: () => ipcRenderer.invoke("ventana:salir"),
   },
+  alSalir: (cuando) => ipcRenderer.on("app:antesDeSalir", () => cuando()),
+  listoParaCerrar: () => ipcRenderer.invoke("app:listoParaCerrar"),
   impresion: {
     listar: () => ipcRenderer.invoke("impresion:listar"),
     imprimir: (html, impresora, ancho) => ipcRenderer.invoke("impresion:imprimir", html, impresora, ancho),

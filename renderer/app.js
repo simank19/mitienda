@@ -12,6 +12,7 @@ import { pedirLogin } from "./login.js";
 import { iniciarConfig, respaldoDiarioSiCorresponde } from "./config.js";
 import { pedirEfectivoInicial } from "./turno.js";
 import { sesionLista } from "./firebase.js";
+import { respaldoAntesDeSalir } from "./respaldo.js";
 
 // Teclas de función en el mismo orden del punto de venta de referencia.
 const MODULOS = [
@@ -56,6 +57,8 @@ document.getElementById("btnFondo").onclick = () =>
   aplicarTema(document.documentElement.dataset.theme === "claro" ? "oscuro" : "claro");
 
 // ---- Ventana y turno ----
+// Antes de cerrar la ventana se guarda el respaldo completo con barra de progreso.
+window.mitienda?.alSalir?.(() => respaldoAntesDeSalir());
 document.getElementById("btnMin").onclick = () => window.mitienda?.ventana?.minimizar();
 document.getElementById("btnCerrarTurno").onclick = () => {
   if (confirm("¿Cerrar turno? Se guardará el corte y volverá el inicio de sesión.")) cerrarTurno(false);

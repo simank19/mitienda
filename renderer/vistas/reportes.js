@@ -3,27 +3,109 @@ import Chart from "chart.js/auto";
 import { db } from "../firebase.js";
 import { porcionesPago, etiquetaPago, formatoCOP, hoyISO, rangoPeriodo } from "../util.js";
 
-// Accesos rápidos de Eleventa: semana, mes, mes anterior, año; y periodo personalizado.
+// Accesos rápidos: diario, semanal, quincenal, mensual, trimestral, semestral, anual; y periodo personalizado.
 function rangoRapido(clave) {
   const hoy = hoyISO();
+  if (clave === "dia") return rangoPeriodo("dia", hoy);
   if (clave === "semana") return rangoPeriodo("semana", hoy);
   if (clave === "mes") return rangoPeriodo("mes", hoy);
+  if (clave === "trimestre") return rangoPeriodo("trimestre", hoy);
+  if (clave === "semestre") return rangoPeriodo("semestre", hoy);
+  if (clave === "anio") return rangoPeriodo("anio", hoy);
+  if (clave === "quincena") {
+    const h = new Date();
+    const y = h.getFullYear();
+    const m = h.getMonth();
+    const primera = h.getDate() <= 15;
+    const desde = new Date(y, m, primera ? 1 : 16);
+    const hasta = new Date(y, m, primera ? 15 : new Date(y, m + 1, 0).getDate());
+    const mes = h.toLocaleString("es-CO", { month: "long", year: "numeric" });
+    return { desde: hoyISO(desde), hasta: hoyISO(hasta), etiqueta: `${primera ? "1.ª" : "2.ª"} quincena de ${mes}` };
+  }
   if (clave === "mesAnt") {
     const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
     return rangoPeriodo("mes", hoyISO(d));
   }
-  if (clave === "anio") return rangoPeriodo("anio", hoy);
   return null;
 }
+
+// Cómo agrupar las gráficas según la duración del periodo.
+function granularidad(desde, hasta) {
+  const dias = Math.round((new Date(hasta + "T00:00:00") - new Date(desde + "T00:00:00")) / 86400000) + 1;
+  if (dias <= 1) return "hora";
+  if (dias <= 31) return "dia";
+  if (dias <= 120) return "semana";
+  return "mes";
+}
+
+function lunesDe(iso) {
+  const d = new Date(iso + "T00:00:00");
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return hoyISO(d);
+}
+
+// Clave de agrupación de una venta.
+function clavePara(v, gran) {
+  if (gran === "hora") return String(v.creado?.toDate?.().getHours() ?? 0).padStart(2, "0");
+  if (gran === "dia") return v.dia;
+  if (gran === "semana") return lunesDe(v.dia);
+  return v.dia.slice(0, 7);
+}
+
+// Todas las agrupaciones del periodo (incluso las que no tuvieron ventas), para que la línea del tiempo no tenga saltos.
+function ejes(desde, hasta, gran) {
+  const claves = [];
+  const etiquetas = {};
+  if (gran === "hora") {
+    for (let h = 0; h < 24; h++) {
+      const k = String(h).padStart(2, "0");
+      claves.push(k);
+      etiquetas[k] = `${k}:00`;
+    }
+    return { claves, etiquetas };
+  }
+  const fin = new Date(hasta + "T00:00:00");
+  if (gran === "mes") {
+    let d = new Date(desde + "T00:00:00");
+    d = new Date(d.getFullYear(), d.getMonth(), 1);
+    while (d <= fin) {
+      const k = hoyISO(d).slice(0, 7);
+      claves.push(k);
+      etiquetas[k] = d.toLocaleString("es-CO", { month: "short", year: "2-digit" });
+      d = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+    }
+    return { claves, etiquetas };
+  }
+  const semana = gran === "semana";
+  let d = new Date((semana ? lunesDe(desde) : desde) + "T00:00:00");
+  while (d <= fin) {
+    const k = hoyISO(d);
+    claves.push(k);
+    etiquetas[k] = semana ? `Sem ${d.getDate()}/${d.getMonth() + 1}` : `${d.getDate()}/${d.getMonth() + 1}`;
+    d.setDate(d.getDate() + (semana ? 7 : 1));
+  }
+  return { claves, etiquetas };
+}
+
+const TITULO_GRAFICA = {
+  hora: "Ventas y ganancia por hora",
+  dia: "Ventas y ganancia por día",
+  semana: "Ventas y ganancia por semana",
+  mes: "Ventas y ganancia por mes",
+};
 
 export function renderReportes(vista) {
   vista.innerHTML = `
     <h2>Reportes</h2>
     <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <button class="btn sec" data-r="semana">Semana actual</button>
-      <button class="btn sec" data-r="mes">Mes actual</button>
+      <button class="btn sec" data-r="dia">Diario</button>
+      <button class="btn sec" data-r="semana">Semanal</button>
+      <button class="btn sec" data-r="quincena">Quincenal</button>
+      <button class="btn sec" data-r="mes">Mensual</button>
       <button class="btn sec" data-r="mesAnt">Mes anterior</button>
-      <button class="btn sec" data-r="anio">Año actual</button>
+      <button class="btn sec" data-r="trimestre">Trimestral</button>
+      <button class="btn sec" data-r="semestre">Semestral</button>
+      <button class="btn sec" data-r="anio">Anual</button>
       <button class="btn sec" data-r="periodo">Periodo…</button>
       <span id="perZona" hidden style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <select id="tipo">
@@ -42,10 +124,12 @@ export function renderReportes(vista) {
     <div class="card"><h3 id="titulo" style="margin-top:0"></h3></div>
     <div class="resumen" id="resumen"></div>
     <div id="vistaVentas">
+      <div class="card"><h3 id="tituloGrafica" style="margin-top:0">Ventas y ganancia</h3><canvas id="cTiempo" height="110"></canvas></div>
       <div class="ventas" style="grid-template-columns:1fr 1fr">
-        <div class="card"><h3 style="margin-top:0">Ventas por día</h3><canvas id="cVentas" height="200"></canvas></div>
         <div class="card"><h3 style="margin-top:0">Forma de pago</h3><canvas id="cMetodos" height="200"></canvas></div>
+        <div class="card"><h3 style="margin-top:0">Ventas por departamento</h3><canvas id="cDepto" height="200"></canvas></div>
       </div>
+      <div class="card"><h3 style="margin-top:0">Productos más vendidos (top 10)</h3><canvas id="cTop" height="260"></canvas></div>
       <div class="card" style="overflow:auto"><h3 style="margin-top:0">Productos más vendidos</h3>
         <table><thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Total</th><th class="num">Ganancia</th></tr></thead>
         <tbody id="top"></tbody></table></div>
@@ -63,7 +147,7 @@ export function renderReportes(vista) {
   const tbClientes = vista.querySelector("#tbClientes");
   let charts = [];
   let ventasPeriodo = [];
-  let etiquetaActual = "";
+  let rango = { desde: "", hasta: "", etiqueta: "" };
 
   window.__unsubVista?.();
   window.__unsubVista = () => charts.forEach((c) => c.destroy());
@@ -89,7 +173,7 @@ export function renderReportes(vista) {
   }
 
   async function generar(desde, hasta, etiqueta) {
-    etiquetaActual = etiqueta;
+    rango = { desde, hasta, etiqueta };
     titulo.textContent = `Resumen de ventas · ${etiqueta} (${desde} a ${hasta})`;
     const snap = await getDocs(query(collection(db, "ventas"), where("dia", ">=", desde), where("dia", "<=", hasta)));
     ventasPeriodo = snap.docs.map((d) => d.data()).filter((v) => !v.devuelta);
@@ -108,9 +192,18 @@ export function renderReportes(vista) {
       <div class="card metrica"><div>Facturas</div><div class="valor">${ventas.length}</div></div>
       <div class="card metrica"><div>Ticket promedio</div><div class="valor">${formatoCOP(ticket)}</div></div>`;
 
-    const porDia = {};
-    ventas.forEach((v) => (porDia[v.dia] = (porDia[v.dia] || 0) + (v.total || 0)));
-    const dias = Object.keys(porDia).sort();
+    // Línea del tiempo: ventas (barras) y ganancia (línea) agrupadas según la duración del periodo.
+    const gran = granularidad(rango.desde, rango.hasta);
+    const ej = ejes(rango.desde, rango.hasta, gran);
+    const tiempo = Object.fromEntries(ej.claves.map((k) => [k, { v: 0, g: 0 }]));
+    ventas.forEach((v) => {
+      const k = clavePara(v, gran);
+      if (!tiempo[k]) tiempo[k] = { v: 0, g: 0 };
+      tiempo[k].v += v.total || 0;
+      tiempo[k].g += v.ganancia || 0;
+    });
+    const claves = Object.keys(tiempo).sort();
+    vista.querySelector("#tituloGrafica").textContent = TITULO_GRAFICA[gran];
 
     const porMetodo = {};
     ventas.forEach((v) => porcionesPago(v).forEach((p) => {
@@ -118,14 +211,18 @@ export function renderReportes(vista) {
       porMetodo[k] = (porMetodo[k] || 0) + p.monto;
     }));
 
+    const porDepto = {};
     const prod = {};
     ventas.forEach((v) => (v.items || []).forEach((i) => {
+      const dep = i.departamento || "Sin departamento";
+      porDepto[dep] = (porDepto[dep] || 0) + (i.importe || 0);
       const p = (prod[i.descripcion] = prod[i.descripcion] || { c: 0, t: 0, g: 0 });
       p.c += i.cantidad || 0;
       p.t += i.importe || 0;
       p.g += ((i.precio || 0) - (i.costo || 0)) * (i.cantidad || 0);
     }));
-    top.innerHTML = Object.entries(prod).sort((a, b) => b[1].t - a[1].t).slice(0, 15).map(([n, p]) =>
+    const topProd = Object.entries(prod).sort((a, b) => b[1].t - a[1].t);
+    top.innerHTML = topProd.slice(0, 15).map(([n, p]) =>
       `<tr><td>${esc(n)}</td><td class="num">${p.c}</td><td class="num">${formatoCOP(p.t)}</td><td class="num">${formatoCOP(p.g)}</td></tr>`).join("")
       || `<tr><td colspan="4">Sin ventas en el período</td></tr>`;
 
@@ -140,16 +237,35 @@ export function renderReportes(vista) {
       `<tr><td>${esc(k)}</td><td class="num">${c.n}</td><td class="num">${formatoCOP(c.t)}</td></tr>`).join("")
       || `<tr><td colspan="3">Sin ventas en el período</td></tr>`;
 
+    const top10 = topProd.slice(0, 10);
+    const sinDatos = { plugins: { legend: { display: false } } };
     charts.forEach((c) => c.destroy());
     charts = [
-      new Chart(vista.querySelector("#cVentas"), {
+      new Chart(vista.querySelector("#cTiempo"), {
         type: "bar",
-        data: { labels: dias, datasets: [{ label: "Ventas (COP)", data: dias.map((d) => porDia[d]), backgroundColor: "#3b82f6" }] },
-        options: { plugins: { legend: { display: false } } },
+        data: {
+          labels: claves.map((k) => ej.etiquetas[k] || k),
+          datasets: [
+            { label: "Ventas (COP)", data: claves.map((k) => tiempo[k].v), backgroundColor: "#3b82f6", order: 2 },
+            { label: "Ganancia (COP)", type: "line", data: claves.map((k) => tiempo[k].g), borderColor: "#22c55e", backgroundColor: "#22c55e", tension: 0.3, order: 1 },
+          ],
+        },
       }),
       new Chart(vista.querySelector("#cMetodos"), {
         type: "doughnut",
         data: { labels: Object.keys(porMetodo), datasets: [{ data: Object.values(porMetodo) }] },
+      }),
+      new Chart(vista.querySelector("#cDepto"), {
+        type: "doughnut",
+        data: { labels: Object.keys(porDepto), datasets: [{ data: Object.values(porDepto) }] },
+      }),
+      new Chart(vista.querySelector("#cTop"), {
+        type: "bar",
+        data: {
+          labels: top10.map(([n]) => n),
+          datasets: [{ label: "Ventas (COP)", data: top10.map(([, p]) => p.t), backgroundColor: "#8b5cf6" }],
+        },
+        options: { indexAxis: "y", ...sinDatos },
       }),
     ];
   }

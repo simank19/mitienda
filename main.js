@@ -24,8 +24,25 @@ ipcMain.handle("ventana:minimizar", (evento) => {
   BrowserWindow.fromWebContents(evento.sender)?.minimize();
 });
 
-ipcMain.handle("ventana:salir", () => {
-  app.quit();
+// Al cerrar la ventana (X, Alt+F4 o "Salir") primero se muestra el respaldo con barra de progreso.
+// La ventana no se cierra hasta que la pantalla avise que el respaldo terminó.
+let respaldoListo = false;
+
+function pedirRespaldoAntesDeSalir(win) {
+  win.on("close", (e) => {
+    if (respaldoListo) return;
+    e.preventDefault();
+    win.webContents.send("app:antesDeSalir");
+  });
+}
+
+ipcMain.handle("app:listoParaCerrar", (evento) => {
+  respaldoListo = true;
+  BrowserWindow.fromWebContents(evento.sender)?.close();
+});
+
+ipcMain.handle("ventana:salir", (evento) => {
+  BrowserWindow.fromWebContents(evento.sender)?.close();
 });
 
 // Impresoras instaladas en el PC.
@@ -138,6 +155,7 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  pedirRespaldoAntesDeSalir(win);
   return win;
 }
 
