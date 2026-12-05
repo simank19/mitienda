@@ -89,7 +89,9 @@ async function iniciarSesion() {
   sesion.textContent = `Cajero: ${c.nombre}`;
   await pedirEfectivoInicial(c);
   await respaldoDiarioSiCorresponde().catch((err) => console.warn("Respaldo diario:", err));
-  activar(0);
+  const primero = MODULOS.findIndex((_, i) => puedeVer(i));
+  activar(primero >= 0 ? primero : 0);
+  aplicarPermisos();
 }
 
 // ---- Módulos ----
@@ -105,18 +107,46 @@ function activar(indice) {
   modulo.render(vista);
 }
 
+const botonesModulo = [];
 MODULOS.forEach((m, i) => {
   const b = document.createElement("button");
   b.innerHTML = `<kbd>${m.tecla}</kbd><span class="ico" aria-hidden="true">${ICONOS[m.nombre] || ""}</span>${m.nombre}`;
   b.onclick = () => activar(i);
   menu.appendChild(b);
+  botonesModulo.push(b);
 });
+
+// Un módulo se ve si no está oculto en Configuración (Opciones habilitadas) y el cajero tiene permiso.
+// Configuración no se puede ocultar, para poder volver a activar los demás.
+function puedeVer(i) {
+  const nombre = MODULOS[i].nombre;
+  const ocultos = window.__config?.modulosOcultos || [];
+  if (nombre !== "Configuración" && ocultos.includes(nombre)) return false;
+  const cajero = window.__cajero;
+  if (!cajero || cajero.rol === "admin" || !cajero.permisos) return true;
+  return cajero.permisos.includes(nombre);
+}
+
+function aplicarPermisos() {
+  botonesModulo.forEach((b, i) => (b.hidden = !puedeVer(i)));
+  if (!puedeVer(moduloActual)) {
+    const primero = MODULOS.findIndex((_, i) => puedeVer(i));
+    if (primero >= 0) activar(primero);
+  }
+}
+window.addEventListener("config-cambio", aplicarPermisos);
 
 // F11 cobra e imprime el ticket; F12 cobra sin ticket (y abre el cajón). Desde cualquier pantalla, lleva a Ventas si hace falta.
 function cobrarDesdeTecla(conTicket) {
-  if (!window.__cobrar) activar(0);
+  if (!window.__cobrar && puedeVer(0)) activar(0);
   window.__cobrar?.(conTicket);
 }
+
+document.getElementById("btnCerrarApp").onclick = () => {
+  if (confirm("¿Cerrar la aplicación? Antes se guardará un respaldo completo de la tienda.")) {
+    window.mitienda?.ventana?.salir();
+  }
+};
 [["F11", "Cobrar e imprimir", true], ["F12", "Cobrar sin ticket", false]].forEach(([tecla, nombre, conTicket]) => {
   const b = document.createElement("button");
   b.innerHTML = `<kbd>${tecla}</kbd>${nombre}`;
@@ -133,7 +163,7 @@ document.addEventListener("keydown", (e) => {
   // En Ventas, F5 a F10 son de la venta (cambiar, pendiente, entradas, salidas, verificador, buscar).
   if (moduloActual === 0 && /^F(5|6|7|8|9|10)$/.test(e.key)) return;
   const n = Number(e.key.replace("F", ""));
-  if (/^F\d+$/.test(e.key) && n >= 1 && n <= MODULOS.length) {
+  if (/^F\d+$/.test(e.key) && n >= 1 && n <= MODULOS.length && puedeVer(n - 1)) {
     e.preventDefault();
     activar(n - 1);
   }

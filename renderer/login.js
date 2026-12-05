@@ -33,6 +33,10 @@ export function eliminarCajero(id) {
   return deleteDoc(doc(db, "cajeros", id));
 }
 
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
 // Muestra la pantalla de inicio de sesión y resuelve con el cajero que entró.
 // Si no hay cajeros todavía, pide crear el administrador.
 export function pedirLogin() {
@@ -49,7 +53,13 @@ export function pedirLogin() {
           <h2 style="margin:0">${primera ? "Crear administrador" : "Iniciar sesión"}</h2>
           ${cajeros === null ? `<p class="alerta">No se pudieron leer los cajeros. Revisa la conexión.</p>` : ""}
           ${primera ? `<label>Nombre<input name="nombre" required /></label>` : ""}
-          <label>Usuario<input name="usuario" autocomplete="username" required /></label>
+          ${primera
+            ? `<label>Usuario<input name="usuario" autocomplete="username" required /></label>`
+            : `<label>Cajero
+                <select name="usuario" required>
+                  ${(cajeros || []).filter((c) => c.activo !== false).map((c) => `<option value="${esc(c.id)}">${esc(c.nombre)} (${esc(c.id)})</option>`).join("")}
+                </select>
+              </label>`}
           <label>Contraseña<input name="clave" type="password" autocomplete="current-password" required /></label>
           <p class="alerta" id="errLogin"></p>
           <button class="btn" type="submit">${primera ? "Crear y entrar" : "Entrar"}</button>
@@ -67,7 +77,7 @@ export function pedirLogin() {
           if (!c || (await hashClave(c.sal, d.get("clave"))) !== c.hash) {
             throw new Error("Usuario o contraseña incorrectos.");
           }
-          window.__cajero = { id: c.id, nombre: c.nombre, rol: c.rol };
+          window.__cajero = { id: c.id, nombre: c.nombre, rol: c.rol, permisos: c.permisos || null };
           cont.hidden = true;
           cont.innerHTML = "";
           resolve(window.__cajero);

@@ -1,5 +1,5 @@
-// Cachea la pantalla de la caja para que abra sin internet.
-const CACHE = "mitienda-caja-v1";
+// Cachea la caja y el panel para que abran sin internet.
+const CACHE = "mitienda-caja-v2";
 const SHELL = ["./", "index.html", "dist/app.js", "manifest.json", "logo.svg"];
 
 self.addEventListener("install", (e) => {

@@ -15,6 +15,7 @@ function aplicarMarca() {
   document.querySelector(".logo")?.setAttribute("src", c.logo || "logo.svg");
   const b = document.querySelector(".brand");
   if (b) b.textContent = c.nombre || "mitienda";
+  window.dispatchEvent(new Event("config-cambio")); // módulos ocultos y permisos
 }
 
 // Respaldo diario del inventario: una vez por día, si la opción está activa.

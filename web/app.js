@@ -1,10 +1,12 @@
 // Caja del celular: se vincula con el QR de la PC (?caja=ID).
+// Sin QR abre el panel: inventario, ventas, devoluciones, movimientos, cortes, reportes y kárdex.
 // Usa el mismo Firestore que la PC, así que todo se sincroniza en tiempo real.
 import {
   collection, doc, getDoc, onSnapshot, writeBatch, increment, serverTimestamp,
 } from "firebase/firestore";
 import { db, sesionLista } from "../renderer/firebase.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../renderer/promos.js";
+import { iniciarPanel } from "./paneles.js";
 
 const app = document.getElementById("app");
 const cajaId = new URLSearchParams(location.search).get("caja");
@@ -27,7 +29,7 @@ function infoLinea(i) {
 }
 
 if (!cajaId) {
-  app.innerHTML = `<div class="aviso">Escanea el código QR que aparece en la caja de la PC para vincular este celular.</div>`;
+  iniciarPanel(app);
 } else {
   iniciar();
 }

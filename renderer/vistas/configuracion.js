@@ -3,6 +3,7 @@ import { db } from "../firebase.js";
 import { fechaHoraTexto, hoyISO } from "../util.js";
 import { importarInventarioDesdeArchivo } from "./excel.js";
 import { listarCajeros, crearCajero, eliminarCajero } from "../login.js";
+import { abrirFicha, abrirFuncionesCajero, FICHAS } from "./fichas.js";
 
 const FORMAS = [["efectivo", "Efectivo"], ["transferencia", "Transferencia"], ["tarjeta", "Tarjeta"], ["cheque", "Cheque"], ["vales", "Vales de despensa"], ["credito", "Crédito (fiado)"]];
 
@@ -13,25 +14,26 @@ const LISTO = [
   ["Compras y proveedores", "La lista de proveedores de esta pantalla aparece al registrar compras."],
   ["Cajón de dinero", "Se abre con el pulso ESC/POS que la impresora envía por su puerto de cajón (probado con DigitalPOS DIG-K200L de 80 mm, USB). Requiere Windows y la impresora instalada con su nombre."],
   ["Notificaciones por correo", "Envía el corte de cada cierre de turno al correo configurado. Requiere la extensión Trigger Email de Firebase con la colección mail."],
+  ["Actualizaciones automáticas", "Se buscan en GitHub Releases al abrir la app y cada 4 horas; se instalan al reiniciar."],
+  ["Opciones, folios y cajas", "Se configuran desde su ficha en esta pantalla."],
 ];
 const NO_DISPONIBLE = [
-  ["Báscula", "Necesita el controlador del equipo. No está implementado."],
-  ["Terminal TPV", "Necesita integración con el datáfono del banco. No está implementado."],
-  ["Recargas electrónicas", "Necesita contrato con el proveedor de recargas. No está implementado."],
-  ["Pago de servicios", "Necesita contrato con el operador de pagos. No está implementado."],
-  ["Actualizaciones automáticas", "Necesita publicar versiones con actualizador integrado. No está implementado."],
+  ["Báscula", "Se guarda su configuración. Falta el controlador del equipo para leer el peso."],
+  ["Terminal TPV", "Se guarda su configuración. Falta la integración con el datáfono del banco."],
+  ["Recargas electrónicas", "Se guarda su configuración. Falta el contrato con el proveedor de recargas."],
+  ["Pago de servicios", "Se guarda su configuración. Falta el contrato con el operador de pagos."],
 ];
 
 
 // Cuadrícula de opciones, igual que la pantalla de Eleventa. Cada opción muestra su estado real
 // y, si ya tiene sección en esta pantalla, al tocarla baja hasta ella.
 const OPCIONES = [
-  ["General", "Opciones habilitadas", "Pendiente", null, "Activar o desactivar funciones del menú."],
+  ["General", "Opciones habilitadas", "Listo", null, "Elige qué módulos aparecen en el menú."],
   ["General", "Cajeros", "Listo", "Cajeros", "Agregar, quitar y dar acceso con usuario y contraseña."],
   ["General", "Base de Datos", "Listo", "Nube de mitienda", "Datos en la nube de Firebase; respaldos en la PC."],
   ["General", "Facturación", "Pendiente", null, "Documento listo para la DIAN. Falta conectar el proveedor tecnológico."],
-  ["General", "Modificar Folios", "Pendiente", null, "Cambiar la numeración de tickets y facturas."],
-  ["General", "Administrar Cajas", "Pendiente", null, "Varias cajas físicas con su propio cajero."],
+  ["General", "Modificar Folios", "Listo", null, "Prefijo y número siguiente de tickets y facturas."],
+  ["General", "Administrar Cajas", "Listo", null, "Cajas para vincular celulares: agregar, activar o quitar."],
   ["Personalización", "Logotipo del Programa", "Listo", "Datos de la tienda", "Logotipo para el ticket y la pantalla."],
   ["Personalización", "Ticket", "Listo", "Ticket", "Ancho, encabezado y pie del ticket."],
   ["Personalización", "Formas de Pago", "Listo", "Formas de pago", "Efectivo, transferencia, tarjeta, cheque, vales y crédito."],
@@ -42,15 +44,15 @@ const OPCIONES = [
   ["Dispositivos", "Impresora de Tickets", "Listo", "Impresora y respaldo", "Impresora térmica de 80 o 58 mm."],
   ["Dispositivos", "Lector de Códigos", "Listo", "Funciones de Eleventa", "Lector USB o Bluetooth en modo teclado; en el celular, la cámara."],
   ["Dispositivos", "Cajón de Dinero", "Listo", "Impresora y respaldo", "Se abre con F12 o al cobrar en efectivo."],
-  ["Dispositivos", "Báscula", "Pendiente", null, "Sin báscula todavía."],
-  ["Dispositivos", "Terminal TPV", "Pendiente", null, "Sin datáfono todavía."],
-  ["Servicios", "Recargas Electrónicas", "Pendiente", null, "Necesita contrato con el proveedor."],
-  ["Servicios", "Pago de Servicios", "Pendiente", null, "Necesita contrato con el operador."],
+  ["Dispositivos", "Báscula", "Configurable", null, "Guarda la configuración; falta el controlador del equipo."],
+  ["Dispositivos", "Terminal TPV", "Configurable", null, "Guarda la configuración; falta la integración con el datáfono."],
+  ["Servicios", "Recargas Electrónicas", "Configurable", null, "Guarda la configuración; falta el contrato con el proveedor."],
+  ["Servicios", "Pago de Servicios", "Configurable", null, "Guarda la configuración; falta el contrato con el operador."],
   ["Servicios", "Compras / Proveedores", "Listo", "Catálogos", "Lista de proveedores para las compras."],
   ["Servicios", "Nube mitienda", "Listo", "Nube de mitienda", "Sincronización en tiempo real con Firebase."],
   ["Servicios", "Notificaciones por Correo", "Listo", "Impresora y respaldo", "Correo con el corte de cada cierre de turno."],
   ["Mantenimiento", "Respaldo Automático", "Listo", "Impresora y respaldo", "Cada cobro, cada cierre y un respaldo diario del inventario."],
-  ["Mantenimiento", "Actualizaciones Automáticas", "Pendiente", null, "Necesita decidir cómo se publican las versiones."],
+  ["Mantenimiento", "Actualizaciones Automáticas", "Listo", null, "Se buscan versiones nuevas en GitHub Releases."],
 ];
 
 function cuadriculaHTML() {
@@ -69,6 +71,7 @@ function montarCuadricula(vista) {
     const op = OPCIONES.find((o) => o[1] === b.dataset.op);
     if (!op) return;
     const [, nombre, estado, ancla, descripcion] = op;
+    if (FICHAS.includes(nombre)) return abrirFicha(nombre); // cada opción abre su ficha para configurarla
     info.textContent = `${nombre}: ${estado}. ${descripcion}`;
     if (!ancla) return;
     const titulo = [...vista.querySelectorAll("h3, h4")].find((h) => h.textContent.trim().startsWith(ancla));
@@ -325,7 +328,7 @@ export function renderConfiguracion(vista) {
         <td>${esc(c.nombre)}</td>
         <td>${esc(c.id)}</td>
         <td>${c.rol === "admin" ? "Administrador" : "Cajero"}</td>
-        <td class="num"><button class="btn peligro" data-id="${esc(c.id)}">Quitar</button></td>
+        <td class="num"><button class="btn sec" data-fn="${esc(c.id)}">Funciones</button> <button class="btn peligro" data-id="${esc(c.id)}">Quitar</button></td>
       </tr>`).join("") || `<tr><td colspan="4">Sin cajeros</td></tr>`;
     } catch (e) {
       avisoC("No se pudo cargar los cajeros: " + e.message, false);
@@ -333,6 +336,12 @@ export function renderConfiguracion(vista) {
   }
 
   tbodyC.addEventListener("click", async (e) => {
+    const fn = e.target.closest("button[data-fn]");
+    if (fn) {
+      const c = (await listarCajeros()).find((x) => x.id === fn.dataset.fn);
+      if (c) abrirFuncionesCajero(c);
+      return;
+    }
     const b = e.target.closest("button[data-id]");
     if (!b) return;
     const id = b.dataset.id;
