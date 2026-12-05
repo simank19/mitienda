@@ -3,3 +3,6 @@ dist/
 renderer/dist/
 .env
 *.log
+
+# Archivos generados por 'npx cap sync' (la app web copiada)
+android/app/src/main/assets/

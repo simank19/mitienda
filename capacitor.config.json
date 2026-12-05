@@ -1,0 +1,6 @@
+{
+  "appId": "com.mitienda.caja",
+  "appName": "mitienda",
+  "webDir": "web",
+  "server": { "androidScheme": "https" }
+}

@@ -53,12 +53,23 @@ export function iniciarPanel(app) {
     document.head.appendChild(st);
   }
   app.innerHTML = `
+    <div style="display:flex;gap:6px;margin-bottom:8px">
+      <input id="codigoCaja" placeholder="Enlace o código de la caja del PC" />
+      <button class="btn" id="vincular" style="white-space:nowrap">Vincular caja</button>
+    </div>
     <nav class="pv-tabs">${VISTAS.map(([k, t]) => `<button data-k="${k}">${t}</button>`).join("")}</nav>
     <section id="pv"></section>`;
   app.querySelector(".pv-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-k]");
     if (b) mostrar(app, b.dataset.k);
   });
+  // Vincula la caja: pegas el enlace del QR (o su código) y la app pasa al modo caja.
+  app.querySelector("#vincular").onclick = () => {
+    const texto = app.querySelector("#codigoCaja").value.trim();
+    const id = (texto.match(/caja=([A-Za-z0-9_-]+)/) || [, texto])[1];
+    if (!/^[A-Za-z0-9_-]{6,}$/.test(id || "")) return alert("Ese enlace o código no es válido.");
+    location.href = `${location.pathname}?caja=${encodeURIComponent(id)}`;
+  };
   mostrar(app, "inv");
 }
 

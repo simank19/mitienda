@@ -7,6 +7,7 @@ import {
 import { db, sesionLista } from "../renderer/firebase.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../renderer/promos.js";
 import { iniciarPanel } from "./paneles.js";
+import { BrowserMultiFormatReader } from "@zxing/browser";
 
 const app = document.getElementById("app");
 const cajaId = new URLSearchParams(location.search).get("caja");
@@ -134,42 +135,47 @@ function pintar() {
   codigo.focus();
 }
 
-// Lector de códigos con la cámara (BarcodeDetector en Chrome de Android).
+// Lector de códigos con la cámara. Usa ZXing, así funciona en la app de Android y en cualquier navegador.
 async function escanear(onCodigo) {
-  if (!("BarcodeDetector" in window)) {
-    alert("Este navegador no tiene lector de cámara. Escribe el código.");
+  if (!navigator.mediaDevices?.getUserMedia) {
+    alert("Este equipo no tiene cámara disponible. Escribe el código.");
     return;
   }
-  const detector = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "code_128", "qr_code"] });
   const cont = document.getElementById("video");
   cont.hidden = false;
-  cont.innerHTML = `<video playsinline style="width:100%;border-radius:10px"></video>
+  cont.innerHTML = `<video playsinline muted style="width:100%;border-radius:10px"></video>
+    <p id="msgCam" style="color:var(--suave);font-size:13px;margin:6px 0">Apunta la cámara al código de barras.</p>
     <button class="btn sec" id="cerrarCam">Cerrar cámara</button>`;
   const video = cont.querySelector("video");
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  } catch (err) {
+    cont.querySelector("#msgCam").textContent = "No se pudo usar la cámara. Revisa el permiso de cámara de la app.";
+    return;
+  }
   video.srcObject = stream;
   await video.play();
-  let activo = true;
+  let controles = null;
+  let cerrado = false;
   const cerrar = () => {
-    activo = false;
+    if (cerrado) return;
+    cerrado = true;
+    controles?.stop();
     stream.getTracks().forEach((t) => t.stop());
     cont.hidden = true;
     cont.innerHTML = "";
   };
   cont.querySelector("#cerrarCam").onclick = cerrar;
-  const bucle = async () => {
-    if (!activo) return;
-    try {
-      const codigos = await detector.detect(video);
-      if (codigos.length) {
-        onCodigo(codigos[0].rawValue);
-        cerrar();
-        return;
-      }
-    } catch (_) { /* cuadro sin código */ }
-    setTimeout(bucle, 300);
-  };
-  bucle();
+  const reader = new BrowserMultiFormatReader();
+  controles = await reader.decodeFromVideoElement(video, (resultado) => {
+    if (resultado && !cerrado) {
+      const codigo = resultado.getText();
+      cerrar();
+      onCodigo(codigo);
+    }
+  });
+  if (cerrado) controles.stop();
 }
 
 // Cobro: descuenta inventario, guarda la venta y sus movimientos en un solo lote.

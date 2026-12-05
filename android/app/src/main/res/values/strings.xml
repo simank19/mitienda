@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">mitienda</string>
+    <string name="title_activity_main">mitienda</string>
+    <string name="package_name">com.mitienda.caja</string>
+    <string name="custom_url_scheme">com.mitienda.caja</string>
+</resources>
