@@ -1,16 +1,15 @@
-import { db } from "./firebase.js";
-import { renderInventario } from "./vistas/inventario.js";
-import { renderProductos } from "./vistas/productos.js";
 import { renderVentas } from "./vistas/ventas.js";
+import { renderProductos } from "./vistas/productos.js";
+import { renderInventario } from "./vistas/inventario.js";
 import { renderPendiente } from "./vistas/pendiente.js";
 
-// Mismo orden y teclas que el menú de Eleventa.
+// Mismo orden de teclas de función que el menú del punto de venta de referencia.
 const MODULOS = [
   { tecla: "F1", nombre: "Ventas", render: renderVentas },
-  { tecla: "F2", nombre: "Créditos", render: renderPendiente("Créditos") },
+  { tecla: "F2", nombre: "Clientes", render: renderPendiente("Clientes") },
   { tecla: "F3", nombre: "Productos", render: renderProductos },
   { tecla: "F4", nombre: "Inventario", render: renderInventario },
-  { tecla: "F5", nombre: "Clientes", render: renderPendiente("Clientes") },
+  { tecla: "F5", nombre: "Créditos", render: renderPendiente("Créditos") },
   { tecla: "F6", nombre: "Compras", render: renderPendiente("Compras") },
   { tecla: "F7", nombre: "Configuración", render: renderPendiente("Configuración") },
   { tecla: "F8", nombre: "Facturas", render: renderPendiente("Facturas") },
@@ -18,12 +17,29 @@ const MODULOS = [
   { tecla: "F10", nombre: "Reportes", render: renderPendiente("Reportes") },
 ];
 
+const TEMAS = [["oscuro", "Oscuro"], ["claro", "Claro"], ["azul", "Azul"], ["verde", "Verde"]];
+
 const menu = document.getElementById("menu");
 const vista = document.getElementById("vista");
 const estado = document.getElementById("estado");
 const fecha = document.getElementById("status-fecha");
+const selTema = document.getElementById("tema");
 
+// ---- Temas ----
+const temaGuardado = localStorage.getItem("tema") || "oscuro";
+document.documentElement.dataset.theme = temaGuardado;
+selTema.innerHTML = TEMAS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+selTema.value = temaGuardado;
+selTema.addEventListener("change", () => {
+  document.documentElement.dataset.theme = selTema.value;
+  localStorage.setItem("tema", selTema.value);
+});
+
+// ---- Módulos ----
 function activar(indice) {
+  window.__f12 = null; // solo Ventas usa F12
+  window.__unsubVista?.();
+  window.__unsubVista = null;
   const modulo = MODULOS[indice];
   [...menu.children].forEach((b, i) => b.classList.toggle("activo", i === indice));
   vista.innerHTML = "";
@@ -37,8 +53,12 @@ MODULOS.forEach((m, i) => {
   menu.appendChild(b);
 });
 
-// Teclas de función como en el punto de venta.
 document.addEventListener("keydown", (e) => {
+  if (e.key === "F12") {
+    e.preventDefault();
+    window.__f12?.();
+    return;
+  }
   const n = Number(e.key.replace("F", ""));
   if (/^F\d+$/.test(e.key) && n >= 1 && n <= MODULOS.length) {
     e.preventDefault();
@@ -46,7 +66,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// Estado de conexión usando la caché de Firestore.
+// ---- Estado de conexión y fecha ----
 window.addEventListener("online", () => setEstado(true));
 window.addEventListener("offline", () => setEstado(false));
 function setEstado(online) {
@@ -61,6 +81,4 @@ function actualizarFecha() {
 actualizarFecha();
 setInterval(actualizarFecha, 30000);
 
-activar(2); // Abre Productos al inicio
-
-export { db };
+activar(0); // Abre Ventas al iniciar

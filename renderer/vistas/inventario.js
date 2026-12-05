@@ -1,74 +1,226 @@
-import { collection, onSnapshot, query, orderBy, limit } from "firebase/firestore";
+import { collection, onSnapshot, query, where, getDocs } from "firebase/firestore";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO } from "../util.js";
+import { gananciaUnitaria, margenPorcentaje } from "../costos.js";
+import { abrirAgregar, abrirAjuste } from "./movimientos.js";
+import { exportarInventario } from "./excel.js";
+
+const SUBTABS = [
+  { id: "agregar", texto: "Agregar" },
+  { id: "ajustes", texto: "Ajustes" },
+  { id: "bajos", texto: "Productos bajos en inventario" },
+  { id: "reporte", texto: "Reporte de inventario" },
+  { id: "movs", texto: "Reporte de movimientos" },
+  { id: "kardex", texto: "Kárdex de inventario" },
+];
 
 export function renderInventario(vista) {
   vista.innerHTML = `
     <h2>Inventario</h2>
-    <div class="resumen" id="resumen"></div>
-    <div class="card"><h3 style="margin-top:0">Alertas de vencimiento</h3><div id="alertas"></div></div>
-    <div class="card" style="overflow:auto">
-      <h3 style="margin-top:0">Kárdex (últimos movimientos)</h3>
-      <table>
-        <thead><tr>
-          <th>Fecha y hora</th><th>Producto</th><th>Tipo</th>
-          <th class="num">Cantidad</th><th class="num">Existencia</th><th>Nota</th>
-        </tr></thead>
-        <tbody id="kardex"></tbody>
-      </table>
-    </div>`;
+    <div class="subtabs" id="subtabs"></div>
+    <div id="panel"></div>`;
+  const subtabs = vista.querySelector("#subtabs");
+  const panel = vista.querySelector("#panel");
 
   let productos = [];
-  const mapa = new Map();
+  let refrescar = () => {};
+  let unsubMovs = null;
 
-  const unsubProd = onSnapshot(collection(db, "productos"), (snap) => {
-    productos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    productos.forEach((p) => mapa.set(p.id, p.descripcion));
-    pintarResumen();
+  subtabs.innerHTML = SUBTABS.map((s) => `<button class="btn sec" data-s="${s.id}">${s.texto}</button>`).join("");
+  subtabs.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-s]");
+    if (b) activar(b.dataset.s);
   });
 
-  const unsubMov = onSnapshot(
-    query(collection(db, "movimientos"), orderBy("fecha", "desc"), limit(200)),
-    (snap) => {
-      vista.querySelector("#kardex").innerHTML = snap.docs.map((d) => {
-        const m = d.data();
-        const fecha = m.fechaTexto || (m.fecha?.toDate ? m.fecha.toDate().toLocaleString("es-CO") : "");
-        return `<tr>
-          <td>${fecha}</td>
-          <td>${esc(mapa.get(m.productoId) || m.productoId)}</td>
-          <td>${m.tipo}</td>
-          <td class="num">${m.sentido || (m.tipo === "salida" ? "−" : m.tipo === "entrada" ? "+" : "")}${m.cantidad ?? ""}</td>
-          <td class="num">${m.existenciaResultante ?? ""}</td>
-          <td>${esc(m.motivo || m.nota || "")}</td>
-        </tr>`;
-      }).join("") || `<tr><td colspan="6">Sin movimientos</td></tr>`;
-    });
+  // Productos en tiempo real; cada panel se vuelve a pintar cuando cambian.
+  const unsubProd = onSnapshot(collection(db, "productos"), (snap) => {
+    productos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    refrescar();
+  });
+  window.__unsubVista?.();
+  window.__unsubVista = () => { unsubProd(); unsubMovs?.(); };
 
-  function pintarResumen() {
-    const hoy = hoyISO();
-    const activos = productos.filter((p) => p.activo !== false);
-    const costoTotal = activos.reduce((s, p) => s + (p.costo || 0) * (p.existencia || 0), 0);
-    const valorVenta = activos.reduce((s, p) => s + (p.precio || 0) * (p.existencia || 0), 0);
-    const ganancia = valorVenta - costoTotal;
-    const margen = valorVenta > 0 ? (ganancia / valorVenta) * 100 : 0;
-    const unidades = activos.reduce((s, p) => s + (p.existencia || 0), 0);
-    const bajos = activos.filter((p) => (p.existencia || 0) <= 3).length;
-    const vencidos = activos.filter((p) => p.perecedero && p.vencimiento && p.vencimiento < hoy && p.existencia > 0);
-
-    vista.querySelector("#resumen").innerHTML = `
-      <div class="card"><div>Costo del inventario</div><div class="valor">${formatoCOP(costoTotal)}</div></div>
-      <div class="card"><div>Valor a precio de venta</div><div class="valor">${formatoCOP(valorVenta)}</div></div>
-      <div class="card"><div>Ganancia potencial</div><div class="valor">${formatoCOP(ganancia)}</div><div>Margen ${margen.toFixed(1)}%</div></div>
-      <div class="card"><div>Productos activos</div><div class="valor">${activos.length}</div><div>${unidades} unidades · ${bajos} bajos (≤3)</div></div>`;
-
-    vista.querySelector("#alertas").innerHTML = vencidos.length
-      ? vencidos.map((p) => `<div class="alerta">⚠ ${esc(p.descripcion)} venció el ${p.vencimiento} y aún tiene ${p.existencia} unidad(es)</div>`).join("")
-      : "<div>Sin productos vencidos con existencias.</div>";
+  function activar(id) {
+    [...subtabs.children].forEach((b) => b.classList.toggle("activo", b.dataset.s === id));
+    unsubMovs?.();
+    unsubMovs = null;
+    refrescar = () => {};
+    panel.innerHTML = "";
+    const paneles = {
+      agregar: () => panelLista("Agregar inventario", "Agregar", abrirAgregar),
+      ajustes: () => panelLista("Ajustes de inventario", "Ajustar", abrirAjuste),
+      bajos: panelBajos,
+      reporte: panelReporte,
+      movs: panelMovimientos,
+      kardex: panelKardex,
+    };
+    paneles[id]();
   }
 
-  // Limpieza al salir del módulo.
-  window.__unsubVista?.();
-  window.__unsubVista = () => { unsubProd(); unsubMov(); };
+  // ---- Agregar / Ajustes: lista con búsqueda y botón por producto ----
+  function panelLista(titulo, boton, accion) {
+    panel.innerHTML = `
+      <div class="card">
+        <h3 style="margin-top:0">${titulo}</h3>
+        <input id="q" placeholder="Buscar por código o descripción" style="width:100%" />
+        <div style="overflow:auto;margin-top:10px"><table>
+          <thead><tr><th>Código</th><th>Descripción</th><th class="num">Existencia</th><th class="num">Costo</th><th class="num">Precio</th><th></th></tr></thead>
+          <tbody id="tb"></tbody>
+        </table></div>
+      </div>`;
+    const q = panel.querySelector("#q");
+    const tb = panel.querySelector("#tb");
+    const pintar = () => {
+      const t = q.value.trim().toLowerCase();
+      const lista = productos.filter((p) => p.activo !== false &&
+        (!t || (p.codigo || "").toLowerCase().includes(t) || (p.descripcion || "").toLowerCase().includes(t)));
+      tb.innerHTML = lista.map((p) => `<tr>
+        <td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
+        <td class="num">${p.existencia ?? 0}</td><td class="num">${formatoCOP(p.costo)}</td>
+        <td class="num">${formatoCOP(p.precio)}</td>
+        <td><button class="btn sec" data-id="${p.id}">${boton}</button></td></tr>`).join("")
+        || `<tr><td colspan="6">Sin productos</td></tr>`;
+    };
+    q.addEventListener("input", pintar);
+    tb.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-id]");
+      if (b) accion(productos.find((x) => x.id === b.dataset.id));
+    });
+    refrescar = pintar;
+    pintar();
+  }
+
+  // ---- Productos bajos: existencia menor o igual al mínimo ----
+  function panelBajos() {
+    panel.innerHTML = `<div class="card"><h3 style="margin-top:0">Productos bajos en inventario</h3>
+      <div style="overflow:auto"><table>
+        <thead><tr><th>Código</th><th>Descripción</th><th class="num">Existencia</th><th class="num">Mínimo</th><th class="num">Faltan</th></tr></thead>
+        <tbody id="tb"></tbody></table></div></div>`;
+    const tb = panel.querySelector("#tb");
+    refrescar = () => {
+      const bajos = productos.filter((p) => p.activo !== false && (p.existencia || 0) <= (p.minimo ?? 3));
+      tb.innerHTML = bajos.map((p) => {
+        const minimo = p.minimo ?? 3;
+        return `<tr><td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
+          <td class="num">${p.existencia ?? 0}</td><td class="num">${minimo}</td>
+          <td class="num alerta">${Math.max(0, minimo - (p.existencia || 0))}</td></tr>`;
+      }).join("") || `<tr><td colspan="5">Ningún producto está bajo el mínimo.</td></tr>`;
+    };
+    refrescar();
+  }
+
+  // ---- Reporte de inventario: totales de costo, venta y ganancia ----
+  function panelReporte() {
+    panel.innerHTML = `
+      <div class="resumen" id="resumen"></div>
+      <div class="card" style="display:flex;justify-content:flex-end">
+        <button class="btn sec" id="btnExp">Exportar Excel</button>
+      </div>
+      <div class="card" style="overflow:auto"><table>
+        <thead><tr><th>Código</th><th>Descripción</th><th class="num">Costo</th><th class="num">Precio</th>
+          <th class="num">Existencia</th><th class="num">Valor costo</th><th class="num">Valor venta</th><th class="num">Ganancia</th></tr></thead>
+        <tbody id="tb"></tbody></table></div>`;
+    panel.querySelector("#btnExp").addEventListener("click", () => exportarInventario(productos));
+    refrescar = () => {
+      const activos = productos.filter((p) => p.activo !== false);
+      const valorCosto = activos.reduce((s, p) => s + (p.costo || 0) * (p.existencia || 0), 0);
+      const valorVenta = activos.reduce((s, p) => s + (p.precio || 0) * (p.existencia || 0), 0);
+      const ganancia = valorVenta - valorCosto;
+      const margen = valorVenta > 0 ? (ganancia / valorVenta) * 100 : 0;
+      panel.querySelector("#resumen").innerHTML = `
+        <div class="card metrica"><div>Costo del inventario</div><div class="valor">${formatoCOP(valorCosto)}</div></div>
+        <div class="card metrica"><div>Valor a precio de venta</div><div class="valor">${formatoCOP(valorVenta)}</div></div>
+        <div class="card metrica"><div>Ganancia potencial</div><div class="valor">${formatoCOP(ganancia)}</div><div>Margen ${margen.toFixed(1)}%</div></div>
+        <div class="card metrica"><div>Productos</div><div class="valor">${activos.length}</div></div>`;
+      panel.querySelector("#tb").innerHTML = activos.map((p) => {
+        const vc = (p.costo || 0) * (p.existencia || 0);
+        const vv = (p.precio || 0) * (p.existencia || 0);
+        return `<tr><td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
+          <td class="num">${formatoCOP(p.costo)}</td><td class="num">${formatoCOP(p.precio)}</td>
+          <td class="num">${p.existencia ?? 0}</td><td class="num">${formatoCOP(vc)}</td>
+          <td class="num">${formatoCOP(vv)}</td><td class="num">${formatoCOP(vv - vc)} (${margenPorcentaje(p.precio, p.costo).toFixed(1)}%)</td></tr>`;
+      }).join("");
+    };
+    refrescar();
+  }
+
+  // ---- Reporte de movimientos por día y tipo ----
+  function panelMovimientos() {
+    panel.innerHTML = `
+      <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+        <label>Día<input type="date" id="dia" value="${hoyISO()}" /></label>
+        <label>Movimiento
+          <select id="tipo">
+            <option value="">Todos</option><option value="entrada">Entradas</option><option value="salida">Salidas</option>
+            <option value="venta">Ventas</option><option value="ajuste">Ajustes</option><option value="eliminado">Eliminados</option>
+          </select>
+        </label>
+      </div>
+      <div class="card" style="overflow:auto"><table>
+        <thead><tr><th>Fecha y hora</th><th>Producto</th><th>Tipo</th><th class="num">Cant.</th><th class="num">Antes</th><th class="num">Después</th><th>Motivo</th></tr></thead>
+        <tbody id="tb"></tbody></table></div>`;
+    const dia = panel.querySelector("#dia");
+    const tipo = panel.querySelector("#tipo");
+    const tb = panel.querySelector("#tb");
+    let movs = [];
+    const nombres = () => new Map(productos.map((p) => [p.id, p.descripcion]));
+
+    const pintar = () => {
+      const nm = nombres();
+      const lista = movs.filter((m) => !tipo.value || m.tipo === tipo.value);
+      tb.innerHTML = lista.map((m) => `<tr>
+        <td>${esc(m.fechaTexto || "")}</td><td>${esc(nm.get(m.productoId) || m.productoId)}</td>
+        <td>${m.tipo}</td><td class="num">${m.sentido || ""}${m.cantidad ?? ""}</td>
+        <td class="num">${m.existenciaAnterior ?? ""}</td><td class="num">${m.existenciaResultante ?? ""}</td>
+        <td>${esc(m.motivo || m.nota || "")}</td></tr>`).join("")
+        || `<tr><td colspan="7">Sin movimientos para este día</td></tr>`;
+    };
+    const suscribir = () => {
+      unsubMovs?.();
+      unsubMovs = onSnapshot(query(collection(db, "movimientos"), where("dia", "==", dia.value)), (snap) => {
+        movs = snap.docs.map((d) => d.data())
+          .sort((a, b) => (b.fecha?.toMillis?.() ?? Date.now()) - (a.fecha?.toMillis?.() ?? Date.now()));
+        pintar();
+      });
+    };
+    dia.addEventListener("change", suscribir);
+    tipo.addEventListener("change", pintar);
+    refrescar = pintar;
+    suscribir();
+  }
+
+  // ---- Kárdex de inventario: historial de un producto ----
+  function panelKardex() {
+    panel.innerHTML = `
+      <div class="card">
+        <label>Producto
+          <select id="prod"><option value="">Selecciona un producto…</option>
+            ${productos.filter((p) => p.activo !== false).map((p) => `<option value="${p.id}">${esc(p.descripcion)}</option>`).join("")}
+          </select>
+        </label>
+      </div>
+      <div class="card" id="kx" style="overflow:auto"></div>`;
+    const sel = panel.querySelector("#prod");
+    const kx = panel.querySelector("#kx");
+    sel.addEventListener("change", async () => {
+      if (!sel.value) { kx.innerHTML = ""; return; }
+      kx.innerHTML = "Cargando…";
+      const snap = await getDocs(query(collection(db, "movimientos"), where("productoId", "==", sel.value)));
+      const movs = snap.docs.map((d) => d.data())
+        .sort((a, b) => (b.fecha?.toMillis?.() ?? 0) - (a.fecha?.toMillis?.() ?? 0));
+      kx.innerHTML = `<table><thead><tr><th>Fecha y hora</th><th>Tipo</th><th class="num">Cant.</th>
+        <th class="num">Antes</th><th class="num">Después</th><th class="num">Costo prom.</th><th class="num">Precio</th><th class="num">Ganancia/u</th><th>Motivo</th></tr></thead>
+        <tbody>${movs.map((m) => `<tr>
+          <td>${esc(m.fechaTexto || "")}</td><td>${m.tipo}</td><td class="num">${m.sentido || ""}${m.cantidad ?? ""}</td>
+          <td class="num">${m.existenciaAnterior ?? ""}</td><td class="num">${m.existenciaResultante ?? ""}</td>
+          <td class="num">${m.costoPromedio != null ? formatoCOP(m.costoPromedio) : ""}</td>
+          <td class="num">${m.precioVenta != null ? formatoCOP(m.precioVenta) : ""}</td>
+          <td class="num">${m.precioVenta != null && m.costoPromedio != null ? formatoCOP(gananciaUnitaria(m.precioVenta, m.costoPromedio)) : ""}</td>
+          <td>${esc(m.motivo || m.nota || "")}</td></tr>`).join("") || `<tr><td colspan="9">Sin movimientos</td></tr>`}</tbody></table>`;
+    });
+  }
+
+  activar("agregar");
 }
 
 function esc(s) {

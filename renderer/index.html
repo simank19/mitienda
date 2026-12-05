@@ -1,15 +1,20 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="oscuro">
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.google.com;" />
   <title>mitienda</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="themes.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">mitienda</div>
+    <div class="marca">
+      <img src="logo.svg" class="logo" alt="" />
+      <span class="brand">mitienda</span>
+    </div>
     <nav id="menu" class="menu"></nav>
+    <select id="tema" class="tema" title="Tema"></select>
     <div id="estado" class="estado">Sin conexión</div>
   </header>
 
