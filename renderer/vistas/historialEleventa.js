@@ -41,7 +41,7 @@ export function montarHistorialEleventa(contenedor) {
       <button class="btn" id="elUltimo">Cargar último respaldo de la app</button>
       <button class="btn sec" id="elCargar">Cargar respaldo de Eleventa</button>
       <button class="btn sec" id="elCambiar">Elegir otro archivo de Eleventa</button>
-      <button class="btn" id="elImportar" hidden>Importar todo a mitienda</button>
+      <button class="btn" id="elImportar" hidden>Importar inventario a mitienda</button>
       <span id="elRuta" style="color:var(--suave)">Ningún respaldo cargado</span>
     </div>
     <div id="elCuerpo" hidden>
@@ -191,10 +191,10 @@ export function montarHistorialEleventa(contenedor) {
       : `<tr><td colspan="7">Sin productos</td></tr>`;
   }
 
-  // Carga todo el respaldo de Eleventa a Firestore en fases: productos, clientes, cortes,
-  // movimientos y ventas (las más recientes primero). Cada doc tiene id fijo, así que repetir
-  // una fase solo sobrescribe lo mismo. Se detiene al llegar al límite diario gratuito y
-  // retoma donde quedó al día siguiente.
+  // Sube a Firestore solo el inventario y los clientes de Eleventa. El historial de ventas,
+  // cortes y movimientos se queda en el archivo y se consulta desde Historial Eleventa.
+  // Cada doc tiene id fijo, así que repetir la carga solo sobrescribe lo mismo. Se detiene al
+  // llegar al límite diario gratuito y retoma donde quedó al día siguiente.
   const LIMITE_DIARIO = 18000; // margen bajo las 20.000 escrituras diarias del plan gratuito
   const CLAVE_PROGRESO = "importEleventa.v1";
 
@@ -214,12 +214,6 @@ export function montarHistorialEleventa(contenedor) {
         mapear: (p) => [p.id, { ...sinId(p), creado: serverTimestamp() }] },
       { col: "clientes", items: datos.clientes || [],
         mapear: (c) => [c.id, sinId(c)] },
-      { col: "cortes", items: datos.cortes,
-        mapear: (c, i) => [`ele-corte-${i}`, { ...c, creado: ms(c.creadoISO) }] },
-      { col: "caja_movimientos", items: datos.movimientos || [],
-        mapear: (m, i) => [`ele-mov-${i}`, { ...m, creado: ms(m.creadoISO) }] },
-      { col: "ventas", items: [...datos.ventas].sort((a, b) => (a.creadoISO < b.creadoISO ? 1 : -1)),
-        mapear: (v) => [v.id, { ...sinId(v), creado: ms(v.creadoISO) }] },
     ];
   }
 
@@ -277,7 +271,7 @@ export function montarHistorialEleventa(contenedor) {
       $("#elRuta").textContent = "Error al importar: " + e.message + ". Pulsa de nuevo para continuar.";
     } finally {
       boton.disabled = false;
-      boton.textContent = "Importar todo a mitienda";
+      boton.textContent = "Importar inventario a mitienda";
     }
   }
 
