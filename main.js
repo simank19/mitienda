@@ -20,6 +20,53 @@ ipcMain.handle("respaldo:guardar", async (_evento, nombre, datos) => {
   return ruta;
 });
 
+// Historial de Eleventa: lee el respaldo .json.gz exportado (solo lectura). La ruta elegida se recuerda.
+const zlib = require("zlib");
+const rutaRecordadaEleventa = () => path.join(app.getPath("userData"), "eleventa-ruta.txt");
+
+ipcMain.handle("eleventa:cargar", async (evento, elegirOtro) => {
+  const ventana = BrowserWindow.fromWebContents(evento.sender);
+  let ruta = null;
+  if (!elegirOtro) {
+    try { ruta = (await fs.promises.readFile(rutaRecordadaEleventa(), "utf8")).trim(); } catch { ruta = null; }
+  }
+  if (!ruta || !fs.existsSync(ruta)) {
+    const r = await dialog.showOpenDialog(ventana, {
+      title: "Abrir respaldo de Eleventa",
+      properties: ["openFile"],
+      filters: [{ name: "Respaldo de Eleventa", extensions: ["gz", "json"] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    ruta = r.filePaths[0];
+    await fs.promises.writeFile(rutaRecordadaEleventa(), ruta, "utf8");
+  }
+  const bruto = await fs.promises.readFile(ruta);
+  const texto = ruta.toLowerCase().endsWith(".gz") ? zlib.gunzipSync(bruto).toString("utf8") : bruto.toString("utf8");
+  return { ruta, datos: JSON.parse(texto) };
+});
+
+// Último respaldo completo que hizo la app (al cerrar caja): solo lectura.
+ipcMain.handle("respaldo:ultimo", async () => {
+  const raiz = path.join(app.getPath("documents"), "mitienda-respaldos");
+  let carpetas;
+  try {
+    carpetas = (await fs.promises.readdir(raiz)).filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n)).sort().reverse();
+  } catch {
+    return null;
+  }
+  for (const carpeta of carpetas) {
+    const archivos = (await fs.promises.readdir(path.join(raiz, carpeta)))
+      .filter((n) => n.startsWith("respaldo-completo-") && n.endsWith(".json"))
+      .sort()
+      .reverse();
+    if (archivos.length) {
+      const ruta = path.join(raiz, carpeta, archivos[0]);
+      return { ruta, datos: JSON.parse(await fs.promises.readFile(ruta, "utf8")) };
+    }
+  }
+  return null;
+});
+
 ipcMain.handle("ventana:minimizar", (evento) => {
   BrowserWindow.fromWebContents(evento.sender)?.minimize();
 });

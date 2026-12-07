@@ -2,6 +2,7 @@ import { collection, getDocs, query, where } from "firebase/firestore";
 import Chart from "chart.js/auto";
 import { db } from "../firebase.js";
 import { porcionesPago, etiquetaPago, formatoCOP, hoyISO, rangoPeriodo } from "../util.js";
+import { montarHistorialEleventa } from "./historialEleventa.js";
 
 // Accesos rápidos: diario, semanal, quincenal, mensual, trimestral, semestral, anual; y periodo personalizado.
 function rangoRapido(clave) {
@@ -120,6 +121,7 @@ export function renderReportes(vista) {
     <div class="card" style="display:flex;gap:8px">
       <button class="btn" id="tabVentas">Reporte de ventas</button>
       <button class="btn sec" id="tabClientes">Ventas por cliente</button>
+      <button class="btn sec" id="tabEleventa">Historial Eleventa</button>
     </div>
     <div class="card"><h3 id="titulo" style="margin-top:0"></h3></div>
     <div class="resumen" id="resumen"></div>
@@ -136,7 +138,8 @@ export function renderReportes(vista) {
     </div>
     <div class="card" id="vistaClientes" hidden style="overflow:auto"><h3 style="margin-top:0">Ventas por cliente</h3>
       <table><thead><tr><th>Cliente</th><th class="num">Compras</th><th class="num">Total</th></tr></thead><tbody id="tbClientes"></tbody></table>
-    </div>`;
+    </div>
+    <div id="vistaEleventa" hidden></div>`;
 
   const perZona = vista.querySelector("#perZona");
   const tipo = vista.querySelector("#tipo");
@@ -145,6 +148,7 @@ export function renderReportes(vista) {
   const titulo = vista.querySelector("#titulo");
   const top = vista.querySelector("#top");
   const tbClientes = vista.querySelector("#tbClientes");
+  const historial = montarHistorialEleventa(vista.querySelector("#vistaEleventa"));
   let charts = [];
   let ventasPeriodo = [];
   let rango = { desde: "", hasta: "", etiqueta: "" };
@@ -164,16 +168,21 @@ export function renderReportes(vista) {
   });
   vista.querySelector("#tabVentas").addEventListener("click", () => mostrar("ventas"));
   vista.querySelector("#tabClientes").addEventListener("click", () => mostrar("clientes"));
+  vista.querySelector("#tabEleventa").addEventListener("click", () => mostrar("eleventa"));
 
   function mostrar(cual) {
     vista.querySelector("#vistaVentas").hidden = cual !== "ventas";
     vista.querySelector("#vistaClientes").hidden = cual !== "clientes";
+    vista.querySelector("#vistaEleventa").hidden = cual !== "eleventa";
     vista.querySelector("#tabVentas").className = cual === "ventas" ? "btn" : "btn sec";
     vista.querySelector("#tabClientes").className = cual === "clientes" ? "btn" : "btn sec";
+    vista.querySelector("#tabEleventa").className = cual === "eleventa" ? "btn" : "btn sec";
+    if (cual === "eleventa") historial.mostrar();
   }
 
   async function generar(desde, hasta, etiqueta) {
     rango = { desde, hasta, etiqueta };
+    historial.actualizar(desde, hasta);
     titulo.textContent = `Resumen de ventas · ${etiqueta} (${desde} a ${hasta})`;
     const snap = await getDocs(query(collection(db, "ventas"), where("dia", ">=", desde), where("dia", "<=", hasta)));
     ventasPeriodo = snap.docs.map((d) => d.data()).filter((v) => !v.devuelta);
