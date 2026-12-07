@@ -156,7 +156,7 @@ export function montarHistorialEleventa(contenedor) {
     productosActual = (datos.productos || []).filter((p) => p.activo !== false);
     $("#elInvWrap").hidden = !productosActual.length;
     if (productosActual.length) {
-      const bajos = productosActual.filter((p) => (p.existencia || 0) <= (p.minimo || 0));
+      const bajos = productosActual.filter((p) => (p.minimo || 0) > 0 && (p.existencia || 0) <= p.minimo);
       const valor = productosActual.reduce((s, p) => s + (p.existencia || 0) * (p.costo || 0), 0);
       $("#elInvResumen").innerHTML = `
         <div class="card metrica"><div>Productos</div><div class="valor">${productosActual.length}</div></div>
@@ -181,7 +181,7 @@ export function montarHistorialEleventa(contenedor) {
       .slice(0, 300);
     $("#elInv").innerHTML = lista.length
       ? lista.map((p) => {
-          const bajo = (p.existencia || 0) <= (p.minimo || 0);
+          const bajo = (p.minimo || 0) > 0 && (p.existencia || 0) <= p.minimo;
           return `<tr${bajo ? ' style="color:#f59e0b"' : ""}><td>${esc(p.codigo)}</td><td>${esc(p.descripcion)}</td><td>${esc(p.departamento)}</td><td class="num">${(p.existencia || 0).toLocaleString("es-CO")}</td><td class="num">${(p.minimo || 0).toLocaleString("es-CO")}</td><td class="num">${formatoCOP(p.costo || 0)}</td><td class="num">${formatoCOP(p.precio || 0)}</td></tr>`;
         }).join("")
       : `<tr><td colspan="7">Sin productos</td></tr>`;
@@ -234,12 +234,16 @@ export function montarHistorialEleventa(contenedor) {
       $("#elRuta").textContent = "La importación ya está completa.";
       return;
     }
-    const ok = window.confirm(
-      `Se escribirán ${total - hechos} documentos en Firestore (${hechos} ya cargados).\n` +
-      `El plan gratuito permite unos ${LIMITE_DIARIO} por día: si no alcanza hoy, sigue mañana.\n¿Continuar?`
-    );
-    if (!ok) return;
-
+    // Confirmación dentro de la app (window.confirm no se muestra de forma fiable en Electron):
+    // el primer clic prepara y el segundo escribe.
+    if (!boton.dataset.confirmar) {
+      boton.dataset.confirmar = "1";
+      boton.textContent = `Pulsa otra vez para escribir ${total - hechos} documentos`;
+      $("#elRuta").textContent = `Se escribirán ${total - hechos} documentos (${hechos} ya cargados). El plan gratuito permite unos ${LIMITE_DIARIO} por día. Pulsa el botón otra vez para empezar.`;
+      return;
+    }
+    delete boton.dataset.confirmar;
+    boton.textContent = "Importando…";
     boton.disabled = true;
     try {
       while (prog.fase < fases.length) {
@@ -269,6 +273,7 @@ export function montarHistorialEleventa(contenedor) {
       $("#elRuta").textContent = "Error al importar: " + e.message + ". Pulsa de nuevo para continuar.";
     } finally {
       boton.disabled = false;
+      boton.textContent = "Importar todo a mitienda";
     }
   }
 
