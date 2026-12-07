@@ -7,6 +7,7 @@ import { formatoCOP, hoyISO } from "../util.js";
 // La única escritura es la importación de inventario de Eleventa, que se hace una vez.
 let datos = null; // { ventas, cortes, productos, origen, etiqueta }
 let productosActual = []; // inventario activo del respaldo cargado
+let ruta = ""; // ruta del archivo cargado (la usa la importación para retomar)
 let cargando = null;
 
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -75,7 +76,10 @@ export function montarHistorialEleventa(contenedor) {
       $("#elRuta").textContent = "Leyendo respaldo…";
       try {
         const r = await leer();
-        if (r) datos = normalizar(r.datos, r.ruta);
+        if (r) {
+          datos = normalizar(r.datos, r.ruta);
+          ruta = r.ruta;
+        }
         else if (!datos) $("#elRuta").textContent = "No se encontró respaldo";
       } catch (e) {
         $("#elRuta").textContent = "No se pudo leer el respaldo: " + e.message;
