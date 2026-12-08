@@ -100,3 +100,35 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .opcion.pend span { color: var(--alerta); }
 .promo-etiqueta { color: var(--ok); font-weight: 600; }
 .ico { margin-right: 6px; }
+
+/* Teclas de función: cada grupo con su título y cada tecla con su nombre */
+kbd {
+  display: inline-block; min-width: 22px; padding: 0 5px; text-align: center;
+  font: 600 11px/18px system-ui, "Segoe UI", sans-serif; color: var(--texto);
+  background: var(--bg); border: 1px solid var(--borde); border-bottom-width: 2px; border-radius: 5px;
+}
+.venta-teclas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.grupo-teclas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--borde); border-radius: 10px; background: var(--panel); }
+.grupo-titulo { flex-basis: 100%; font-size: 12px; font-weight: 600; color: var(--suave); }
+.tecla {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: 12px;
+  background: transparent; color: var(--texto); border: 1px solid var(--borde); border-radius: 7px; cursor: pointer;
+}
+.tecla:hover { border-color: var(--acento); }
+.tecla:active { transform: scale(.98); }
+
+/* Configuración: iconos de grupos y opciones */
+.grupo-config { margin: 14px 0 6px; font-weight: 600; }
+.op-ico { font-size: 20px; line-height: 1; }
+.opcion { transition: border-color .15s, transform .1s; }
+.opcion:hover { border-color: var(--acento); }
+.opcion:active { transform: scale(.98); }
+
+/* Experiencia general: foco visible y botones con respuesta al pasar el cursor */
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--acento); outline-offset: 2px;
+}
+.btn { transition: filter .15s, transform .1s; }
+.btn:hover { filter: brightness(1.08); }
+.btn:active { transform: scale(.98); }
+.btn.sec:hover { border-color: var(--acento); }

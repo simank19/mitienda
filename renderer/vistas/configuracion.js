@@ -31,7 +31,7 @@ const OPCIONES = [
   ["General", "Opciones habilitadas", "Listo", null, "Elige qué módulos aparecen en el menú."],
   ["General", "Cajeros", "Listo", "Cajeros", "Agregar, quitar y dar acceso con usuario y contraseña."],
   ["General", "Base de Datos", "Listo", "Nube de mitienda", "Datos en la nube de Firebase; respaldos en la PC."],
-  ["General", "Facturación", "Pendiente", null, "Documento listo para la DIAN. Falta conectar el proveedor tecnológico."],
+  ["General", "Facturación", "Falta proveedor", null, "Documento listo para la DIAN. Falta conectar el proveedor tecnológico."],
   ["General", "Modificar Folios", "Listo", null, "Prefijo y número siguiente de tickets y facturas."],
   ["General", "Administrar Cajas", "Listo", null, "Cajas para vincular celulares: agregar, activar o quitar."],
   ["Personalización", "Logotipo del Programa", "Listo", "Datos de la tienda", "Logotipo para el ticket y la pantalla."],
@@ -44,10 +44,10 @@ const OPCIONES = [
   ["Dispositivos", "Impresora de Tickets", "Listo", "Impresora y respaldo", "Impresora térmica de 80 o 58 mm."],
   ["Dispositivos", "Lector de Códigos", "Listo", "Funciones de Eleventa", "Lector USB o Bluetooth en modo teclado; en el celular, la cámara."],
   ["Dispositivos", "Cajón de Dinero", "Listo", "Impresora y respaldo", "Se abre con F12 o al cobrar en efectivo."],
-  ["Dispositivos", "Báscula", "Configurable", null, "Guarda la configuración; falta el controlador del equipo."],
-  ["Dispositivos", "Terminal TPV", "Configurable", null, "Guarda la configuración; falta la integración con el datáfono."],
-  ["Servicios", "Recargas Electrónicas", "Configurable", null, "Guarda la configuración; falta el contrato con el proveedor."],
-  ["Servicios", "Pago de Servicios", "Configurable", null, "Guarda la configuración; falta el contrato con el operador."],
+  ["Dispositivos", "Báscula", "Falta controlador", null, "Guarda la configuración; falta el controlador del equipo."],
+  ["Dispositivos", "Terminal TPV", "Falta contrato", null, "Guarda la configuración; falta la integración con el datáfono."],
+  ["Servicios", "Recargas Electrónicas", "Falta contrato", null, "Guarda la configuración; falta el contrato con el proveedor."],
+  ["Servicios", "Pago de Servicios", "Falta contrato", null, "Guarda la configuración; falta el contrato con el operador."],
   ["Servicios", "Compras / Proveedores", "Listo", "Catálogos", "Lista de proveedores para las compras."],
   ["Servicios", "Nube mitienda", "Listo", "Nube de mitienda", "Sincronización en tiempo real con Firebase."],
   ["Servicios", "Notificaciones por Correo", "Listo", "Impresora y respaldo", "Correo con el corte de cada cierre de turno."],
@@ -55,12 +55,25 @@ const OPCIONES = [
   ["Mantenimiento", "Actualizaciones Automáticas", "Listo", null, "Se buscan versiones nuevas en GitHub Releases."],
 ];
 
+// Icono de cada grupo y de cada opción (emoji, igual que el menú principal).
+const ICONO_GRUPO = { General: "🏢", Personalización: "🎨", Dispositivos: "🖨️", Servicios: "🧩", Mantenimiento: "🛠️" };
+const ICONO_OPCION = {
+  "Opciones habilitadas": "🧭", "Cajeros": "👥", "Base de Datos": "🗄️", "Facturación": "📄",
+  "Modificar Folios": "🔢", "Administrar Cajas": "📱", "Logotipo del Programa": "🖼️", "Ticket": "🎫",
+  "Formas de Pago": "💳", "Impuestos": "💲", "Corte": "🧮", "Símbolo de Moneda": "💱",
+  "Unidades de Medida": "📏", "Impresora de Tickets": "🖨️", "Lector de Códigos": "📷", "Cajón de Dinero": "💵",
+  "Báscula": "⚖️", "Terminal TPV": "🏧", "Recargas Electrónicas": "📶", "Pago de Servicios": "💡",
+  "Compras / Proveedores": "🚚", "Nube mitienda": "☁️", "Notificaciones por Correo": "✉️",
+  "Respaldo Automático": "💾", "Actualizaciones Automáticas": "🔄",
+};
+
 function cuadriculaHTML() {
   const grupos = [...new Set(OPCIONES.map((o) => o[0]))];
   return grupos.map((g) => `
-    <h4 style="margin:12px 0 6px">${g}</h4>
+    <h4 class="grupo-config"><span aria-hidden="true">${ICONO_GRUPO[g] || "⚙️"}</span> ${g}</h4>
     <div class="cuadricula">${OPCIONES.filter((o) => o[0] === g).map(([, nombre, estado]) => `
       <button type="button" class="opcion ${estado === "Listo" ? "listo" : "pend"}" data-op="${nombre}">
+        <span class="op-ico" aria-hidden="true">${ICONO_OPCION[nombre] || "⚙️"}</span>
         <strong>${nombre}</strong><span>${estado}</span>
       </button>`).join("")}</div>`).join("");
 }

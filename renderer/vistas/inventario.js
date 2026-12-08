@@ -17,10 +17,50 @@ const SUBTABS = [
 export function renderInventario(vista) {
   vista.innerHTML = `
     <h2>Inventario</h2>
+    <div class="card escaner-inv">
+      <label>🔍 Escanea o escribe el código de barras
+        <input id="escInv" placeholder="Código de barras" autocomplete="off" />
+      </label>
+      <div id="escInfo"></div>
+    </div>
     <div class="subtabs" id="subtabs"></div>
     <div id="panel"></div>`;
   const subtabs = vista.querySelector("#subtabs");
   const panel = vista.querySelector("#panel");
+  const escInv = vista.querySelector("#escInv");
+  const escInfo = vista.querySelector("#escInfo");
+
+  // Escáner: al leer un código (Enter) abre la ficha del producto dentro del inventario.
+  escInv.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const codigo = escInv.value.trim();
+    escInv.value = "";
+    const p = productos.find((x) => (x.codigo || "") === codigo);
+    if (!codigo) return;
+    if (!p) {
+      escInfo.innerHTML = `<p class="alerta">No existe un producto con código ${esc(codigo)}.</p>`;
+      return;
+    }
+    escInfo.innerHTML = `<div class="escaner-ficha">
+      <strong>${esc(p.descripcion)}</strong>
+      <span>Existencia ${p.existencia ?? 0} · Mínimo ${p.minimo ?? 3} · Precio ${formatoCOP(p.precio)}</span>
+      <button class="btn sec" id="escAgregar">Agregar</button>
+      <button class="btn sec" id="escAjustar">Ajustar</button>
+    </div>`;
+    escInfo.querySelector("#escAgregar").addEventListener("click", () => abrirAgregar(p));
+    escInfo.querySelector("#escAjustar").addEventListener("click", () => abrirAjuste(p));
+  });
+
+  // Mantiene el foco en la casilla de escaneo cuando no se está escribiendo en otro campo.
+  const volverAlEscaner = () => setTimeout(() => {
+    const el = document.activeElement;
+    if (!vista.isConnected || document.querySelector("dialog[open]")) return;
+    if (el && el !== document.body && !vista.contains(el)) return;
+    if (el && ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName) && el !== escInv) return;
+    escInv.focus();
+  }, 0);
+  vista.addEventListener("focusout", volverAlEscaner);
 
   let productos = [];
   let refrescar = () => {};
@@ -221,6 +261,7 @@ export function renderInventario(vista) {
   }
 
   activar("agregar");
+  escInv.focus();
 }
 
 function esc(s) {

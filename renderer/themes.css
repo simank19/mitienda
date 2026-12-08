@@ -14,8 +14,9 @@ html[data-theme="oscuro"] {
   --texto: #e7eaf0; --suave: #8a93a6; --acento: #3b82f6;
 }
 html[data-theme="claro"] {
-  --bg: #f4f6fa; --panel: #ffffff; --borde: #d9dee8;
-  --texto: #1b2430; --suave: #5b6577; --acento: #2563eb;
+  --bg: #eef1f6; --panel: #ffffff; --borde: #c3cad8;
+  --texto: #111827; --suave: #4b5567; --acento: #1d4ed8;
+  --ok: #15803d; --alerta: #b91c1c;
 }
 html[data-theme="azul"] {
   --bg: #0b1a2e; --panel: #12263f; --borde: #1f3a5c;
@@ -47,7 +48,7 @@ html[data-theme="verde"] {
 .controles { display: flex; gap: 6px; align-items: center; margin-left: auto; }
 .btn-top { background: var(--panel); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; white-space: nowrap; }
 .btn-top:hover { border-color: var(--acento); }
-.btn-top.peligro { color: #ef4444; border-color: #ef4444; }
+.btn-top.peligro { color: var(--alerta); border-color: var(--alerta); }
 .sesion { color: var(--suave); font-size: 13px; white-space: nowrap; }
 
 .login { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; z-index: 100; }

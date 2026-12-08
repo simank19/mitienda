@@ -63,6 +63,7 @@ export function pedirLogin() {
           <label>Contraseña<input name="clave" type="password" autocomplete="current-password" required /></label>
           <p class="alerta" id="errLogin"></p>
           <button class="btn" type="submit">${primera ? "Crear y entrar" : "Entrar"}</button>
+          <button class="btn sec" type="button" id="btnCerrarLogin">✕ Cerrar aplicación</button>
         </form>`;
       const f = cont.querySelector("#fLogin");
       f.addEventListener("submit", async (e) => {
@@ -84,6 +85,10 @@ export function pedirLogin() {
         } catch (ex) {
           err.textContent = ex.message;
         }
+      });
+      // Sin sesión iniciada también se puede cerrar la aplicación (no hay turno que cerrar).
+      cont.querySelector("#btnCerrarLogin").addEventListener("click", () => {
+        if (confirm("¿Cerrar la aplicación?")) window.mitienda?.ventana?.salir();
       });
       f.querySelector("input").focus();
     };

@@ -37,14 +37,29 @@ export function renderVentas(vista) {
         <button class="btn sec" id="btnAgregar">ENTER · Agregar producto</button>
       </div>
       <div class="venta-teclas">
-        <button class="btn sec" id="kInsVarios" title="Artículo varios (sin código)">INS Varios</button>
-        <button class="btn sec" id="kCtrlP" title="Artículo común">CTRL+P Art. Común</button>
-        <button class="btn sec" id="kF10" title="Buscar producto">F10 Buscar</button>
-        <button class="btn sec" id="kF11" title="Precio de mayoreo en este ticket">Mayoreo</button>
-        <button class="btn sec" id="kF7" title="Entradas de efectivo">F7 Entradas</button>
-        <button class="btn sec" id="kF8" title="Salidas de efectivo">F8 Salidas</button>
-        <button class="btn sec" id="kDel" title="Borrar artículo seleccionado">DEL Borrar Art.</button>
-        <button class="btn sec" id="kF9" title="Verificador de precios">F9 Verificador</button>
+        <div class="grupo-teclas">
+          <span class="grupo-titulo">🧾 Venta</span>
+          <button class="tecla" id="kF5" title="Pasa al siguiente ticket abierto"><kbd>F5</kbd> Cambiar ticket</button>
+          <button class="tecla" id="kF6" title="Guarda el ticket actual para retomarlo después"><kbd>F6</kbd> Pendiente</button>
+          <button class="tecla" id="kDel" title="Quita el artículo seleccionado de la lista"><kbd>Supr</kbd> Borrar artículo</button>
+          <button class="tecla" id="kCobrar" title="Cobra la venta e imprime el ticket"><kbd>F11</kbd> Cobrar e imprimir</button>
+          <button class="tecla" id="kCobrarSin" title="Cobra sin imprimir y abre el cajón"><kbd>F12</kbd> Cobrar sin ticket</button>
+        </div>
+        <div class="grupo-teclas">
+          <span class="grupo-titulo">🔍 Producto</span>
+          <button class="tecla" id="kF10" title="Busca un producto por nombre o código"><kbd>F10</kbd> Buscar</button>
+          <button class="tecla" id="kF9" title="Muestra el precio y la existencia del código escrito"><kbd>F9</kbd> Verificar precio</button>
+          <button class="tecla" id="kCtrlP" title="Busca un artículo común"><kbd>Ctrl+P</kbd> Artículo común</button>
+          <button class="tecla" id="kInsVarios" title="Artículo sin código"><kbd>Ins</kbd> Artículo varios</button>
+          <button class="tecla" id="kF11" title="Usa el precio de mayoreo en este ticket"><kbd>Clic</kbd> Mayoreo</button>
+        </div>
+        <div class="grupo-teclas">
+          <span class="grupo-titulo">💵 Caja</span>
+          <button class="tecla" id="kF7" title="Registra dinero que entra a la caja"><kbd>F7</kbd> Entrada de efectivo</button>
+          <button class="tecla" id="kF8" title="Registra dinero que sale de la caja"><kbd>F8</kbd> Salida de efectivo</button>
+          <button class="tecla" id="kCajonTecla" title="Abre el cajón de dinero"><kbd>Clic</kbd> Abrir cajón</button>
+          <button class="tecla" id="kReimprimirTecla" title="Vuelve a imprimir la última venta"><kbd>Clic</kbd> Reimprimir último</button>
+        </div>
       </div>
       <div class="venta-tickets" id="pestanas"></div>
       <div class="venta-cuerpo">
@@ -143,6 +158,8 @@ export function renderVentas(vista) {
     else if (e.key === "F8") { e.preventDefault(); abrirMovimientoCaja("salida"); }
     else if (e.key === "F9") { e.preventDefault(); verificador(); }
     else if (e.key === "F10") { e.preventDefault(); buscarProducto(); }
+    else if (e.key === "Insert") { e.preventDefault(); toastMsg("Artículos varios: próximamente."); }
+    else if (e.ctrlKey && e.key.toLowerCase() === "p") { e.preventDefault(); buscarProducto(); }
     else if (e.key === "Delete" && document.activeElement !== codigo) { e.preventDefault(); eliminarSeleccion(); }
   };
   document.addEventListener("keydown", onKey);
@@ -161,6 +178,15 @@ export function renderVentas(vista) {
   vista.querySelector("#kF8").addEventListener("click", () => abrirMovimientoCaja("salida"));
   vista.querySelector("#kDel").addEventListener("click", eliminarSeleccion);
   vista.querySelector("#kF9").addEventListener("click", verificador);
+  vista.querySelector("#kF5").addEventListener("click", cambiarTicket);
+  vista.querySelector("#kF6").addEventListener("click", pendiente);
+  vista.querySelector("#kCobrar").addEventListener("click", () => cobrar(true));
+  vista.querySelector("#kCobrarSin").addEventListener("click", () => window.__cobrar(false));
+  vista.querySelector("#kCajonTecla").addEventListener("click", () => abrirCajon());
+  vista.querySelector("#kReimprimirTecla").addEventListener("click", () => {
+    if (!ultimaVenta) return toastMsg("Aún no hay ventas para reimprimir.");
+    imprimirVenta(ultimaVenta);
+  });
   vista.querySelector("#btnCambiar").addEventListener("click", cambiarTicket);
   vista.querySelector("#btnPendiente").addEventListener("click", pendiente);
   vista.querySelector("#btnEliminar").addEventListener("click", eliminarSeleccion);
@@ -181,6 +207,18 @@ export function renderVentas(vista) {
   vista.querySelector("#cobrar").addEventListener("click", () => cobrar(true));
   vista.querySelector("#cobrarSinTicket").addEventListener("click", () => window.__cobrar(false));
   vista.querySelector("#vincular").addEventListener("click", vincularCelular);
+
+  // Lector de código de barras: el campo de código recupera el foco después de cualquier
+  // clic dentro de la venta, salvo que haya una ventana abierta o se esté escribiendo en otro campo.
+  const volverAlCodigo = () => setTimeout(() => {
+    const el = document.activeElement;
+    if (!vista.isConnected || document.querySelector("dialog[open]")) return;
+    if (el && el !== document.body && !vista.contains(el)) return;
+    if (el && ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName) && el !== codigo) return;
+    codigo.focus();
+  }, 0);
+  vista.addEventListener("focusout", volverAlCodigo);
+  codigo.focus();
 
   tbody.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-a]");
