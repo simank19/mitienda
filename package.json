@@ -27,6 +27,7 @@
     },
     "win": {
       "target": "nsis",
+      "icon": "renderer/icon.ico",
       "signAndEditExecutable": false
     },
     "nsis": {

@@ -194,6 +194,7 @@ function createWindow() {
     fullscreen: true,
     autoHideMenuBar: true,
     title: "mitienda",
+    icon: path.join(__dirname, "renderer", "icon.ico"),
     backgroundColor: "#0f1115",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
