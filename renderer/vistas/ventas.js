@@ -37,28 +37,21 @@ export function renderVentas(vista) {
         <button class="btn sec" id="btnAgregar">ENTER · Agregar producto</button>
       </div>
       <div class="venta-teclas">
-        <div class="grupo-teclas">
-          <span class="grupo-titulo">🧾 Venta</span>
-          <button class="tecla" id="kF5" title="Pasa al siguiente ticket abierto"><kbd>F5</kbd> Cambiar ticket</button>
+        <div class="grupo-teclas tira-teclas">
+          <button class="tecla" id="kF5" title="Pasa al siguiente ticket abierto"><kbd>F5</kbd> Cambiar</button>
           <button class="tecla" id="kF6" title="Guarda el ticket actual para retomarlo después"><kbd>F6</kbd> Pendiente</button>
-          <button class="tecla" id="kDel" title="Quita el artículo seleccionado de la lista"><kbd>Supr</kbd> Borrar artículo</button>
-          <button class="tecla" id="kCobrar" title="Cobra la venta e imprime el ticket"><kbd>F11</kbd> Cobrar e imprimir</button>
-          <button class="tecla" id="kCobrarSin" title="Cobra sin imprimir y abre el cajón"><kbd>F12</kbd> Cobrar sin ticket</button>
-        </div>
-        <div class="grupo-teclas">
-          <span class="grupo-titulo">🔍 Producto</span>
+          <button class="tecla" id="kF7" title="Registra dinero que entra a la caja"><kbd>F7</kbd> Entradas</button>
+          <button class="tecla" id="kF8" title="Registra dinero que sale de la caja"><kbd>F8</kbd> Salidas</button>
+          <button class="tecla" id="kF9" title="Muestra el precio y la existencia del código escrito"><kbd>F9</kbd> Precio</button>
           <button class="tecla" id="kF10" title="Busca un producto por nombre o código"><kbd>F10</kbd> Buscar</button>
-          <button class="tecla" id="kF9" title="Muestra el precio y la existencia del código escrito"><kbd>F9</kbd> Verificar precio</button>
-          <button class="tecla" id="kCtrlP" title="Busca un artículo común"><kbd>Ctrl+P</kbd> Artículo común</button>
-          <button class="tecla" id="kInsVarios" title="Artículo sin código"><kbd>Ins</kbd> Artículo varios</button>
-          <button class="tecla" id="kF11" title="Usa el precio de mayoreo en este ticket"><kbd>Clic</kbd> Mayoreo</button>
-        </div>
-        <div class="grupo-teclas">
-          <span class="grupo-titulo">💵 Caja</span>
-          <button class="tecla" id="kF7" title="Registra dinero que entra a la caja"><kbd>F7</kbd> Entrada de efectivo</button>
-          <button class="tecla" id="kF8" title="Registra dinero que sale de la caja"><kbd>F8</kbd> Salida de efectivo</button>
-          <button class="tecla" id="kCajonTecla" title="Abre el cajón de dinero"><kbd>Clic</kbd> Abrir cajón</button>
-          <button class="tecla" id="kReimprimirTecla" title="Vuelve a imprimir la última venta"><kbd>Clic</kbd> Reimprimir último</button>
+          <button class="tecla" id="kF11" title="Usa el precio de mayoreo en este ticket"><kbd>F11</kbd> Mayoreo</button>
+          <button class="tecla" id="kCobrar" title="Cobra la venta e imprime el ticket"><kbd>F12</kbd> Cobrar</button>
+          <span class="tira-sep" aria-hidden="true"></span>
+          <button class="tecla" id="kInsVarios" title="Artículo sin código"><kbd>Ins</kbd> Varios</button>
+          <button class="tecla" id="kCtrlP" title="Busca un artículo común"><kbd>Ctrl+P</kbd> Común</button>
+          <button class="tecla" id="kDel" title="Quita el artículo seleccionado de la lista"><kbd>Supr</kbd> Borrar</button>
+          <button class="tecla" id="kCajonTecla" title="Abre el cajón de dinero">Abrir cajón</button>
+          <button class="tecla" id="kReimprimirTecla" title="Vuelve a imprimir la última venta">Reimprimir</button>
         </div>
       </div>
       <div class="venta-tickets" id="pestanas"></div>
@@ -71,8 +64,8 @@ export function renderVentas(vista) {
           <p id="msg" class="alerta"></p>
         </div>
         <div class="venta-cobro">
-          <button class="btn" id="cobrar" style="width:100%;font-size:18px">F11 · Cobrar e imprimir</button>
-          <button class="btn sec" id="cobrarSinTicket" style="width:100%">F12 · Cobrar sin ticket</button>
+          <button class="btn" id="cobrar" style="width:100%;font-size:18px">F12 · Cobrar e imprimir</button>
+          <button class="btn sec" id="cobrarSinTicket" style="width:100%">Cobrar sin ticket</button>
           <div class="venta-gran-total" id="total">$0</div>
           <div class="venta-otros">
             <button class="btn sec" id="btnReimprimir">Reimprimir último ticket</button>
@@ -143,7 +136,7 @@ export function renderVentas(vista) {
   ];
   window.__unsubVista?.();
   window.__unsubVista = () => unsubs.forEach((u) => u());
-  // F11: cobra e imprime el ticket. F12: cobra sin ticket y abre el cajón (si hay artículos).
+  // F11: mayoreo. F12: cobra e imprime el ticket (lo maneja app.js).
   window.__cobrar = (conTicket) => {
     if (!conTicket && car().length) abrirCajon();
     cobrar(conTicket);
@@ -151,8 +144,9 @@ export function renderVentas(vista) {
 
   const onKey = (e) => {
     if (!vista.isConnected) { document.removeEventListener("keydown", onKey); return; }
-    // F11 y F12 cobran (los maneja app.js); aquí solo las teclas propias de la venta.
+    // F12 cobra (lo maneja app.js); aquí las demás teclas de la venta.
     if (e.key === "F5") { e.preventDefault(); cambiarTicket(); }
+    else if (e.key === "F11") { e.preventDefault(); toggleMayoreo(); }
     else if (e.key === "F6") { e.preventDefault(); pendiente(); }
     else if (e.key === "F7") { e.preventDefault(); abrirMovimientoCaja("entrada"); }
     else if (e.key === "F8") { e.preventDefault(); abrirMovimientoCaja("salida"); }
@@ -181,7 +175,6 @@ export function renderVentas(vista) {
   vista.querySelector("#kF5").addEventListener("click", cambiarTicket);
   vista.querySelector("#kF6").addEventListener("click", pendiente);
   vista.querySelector("#kCobrar").addEventListener("click", () => cobrar(true));
-  vista.querySelector("#kCobrarSin").addEventListener("click", () => window.__cobrar(false));
   vista.querySelector("#kCajonTecla").addEventListener("click", () => abrirCajon());
   vista.querySelector("#kReimprimirTecla").addEventListener("click", () => {
     if (!ultimaVenta) return toastMsg("Aún no hay ventas para reimprimir.");

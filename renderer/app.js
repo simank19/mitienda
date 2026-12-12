@@ -14,18 +14,19 @@ import { pedirEfectivoInicial } from "./turno.js";
 import { sesionLista } from "./firebase.js";
 import { respaldoAntesDeSalir } from "./respaldo.js";
 
-// Teclas de función en el mismo orden del punto de venta de referencia.
+// Teclas como en el punto de venta de referencia: F1 a F4 para las pantallas principales;
+// F5 a F12 quedan para la venta (ver ventas.js). Lo demás se abre desde el menú.
 const MODULOS = [
   { tecla: "F1", nombre: "Ventas", render: renderVentas },
   { tecla: "F2", nombre: "Clientes", render: renderClientes },
   { tecla: "F3", nombre: "Productos", render: renderProductos },
   { tecla: "F4", nombre: "Inventario", render: renderInventario },
-  { tecla: "F5", nombre: "Créditos", render: renderCreditos },
-  { tecla: "F6", nombre: "Compras", render: renderCompras },
-  { tecla: "F7", nombre: "Configuración", render: renderConfiguracion },
-  { tecla: "F8", nombre: "Facturas", render: renderFacturas },
-  { tecla: "F9", nombre: "Corte", render: renderCorte },
-  { tecla: "F10", nombre: "Reportes", render: renderReportes },
+  { tecla: null, nombre: "Créditos", render: renderCreditos },
+  { tecla: null, nombre: "Compras", render: renderCompras },
+  { tecla: null, nombre: "Configuración", render: renderConfiguracion },
+  { tecla: null, nombre: "Facturas", render: renderFacturas },
+  { tecla: null, nombre: "Corte", render: renderCorte },
+  { tecla: null, nombre: "Reportes", render: renderReportes },
 ];
 const INDICE_CORTE = 8; // F9
 
@@ -110,7 +111,7 @@ function activar(indice) {
 const botonesModulo = [];
 MODULOS.forEach((m, i) => {
   const b = document.createElement("button");
-  b.innerHTML = `<kbd>${m.tecla}</kbd><span class="ico" aria-hidden="true">${ICONOS[m.nombre] || ""}</span>${m.nombre}`;
+  b.innerHTML = `${m.tecla ? `<kbd>${m.tecla}</kbd>` : ""}<span class="ico" aria-hidden="true">${ICONOS[m.nombre] || ""}</span>${m.nombre}`;
   b.onclick = () => activar(i);
   menu.appendChild(b);
   botonesModulo.push(b);
@@ -136,7 +137,7 @@ function aplicarPermisos() {
 }
 window.addEventListener("config-cambio", aplicarPermisos);
 
-// F11 cobra e imprime el ticket; F12 cobra sin ticket (y abre el cajón). Desde cualquier pantalla, lleva a Ventas si hace falta.
+// F12 cobra e imprime el ticket. Desde cualquier pantalla, lleva a Ventas si hace falta.
 function cobrarDesdeTecla(conTicket) {
   if (!window.__cobrar && puedeVer(0)) activar(0);
   window.__cobrar?.(conTicket);
@@ -147,23 +148,24 @@ document.getElementById("btnCerrarApp").onclick = () => {
     window.mitienda?.ventana?.salir();
   }
 };
-[["F11", "Cobrar e imprimir", true], ["F12", "Cobrar sin ticket", false]].forEach(([tecla, nombre, conTicket]) => {
+{
   const b = document.createElement("button");
-  b.innerHTML = `<kbd>${tecla}</kbd>${nombre}`;
-  b.onclick = () => cobrarDesdeTecla(conTicket);
+  b.innerHTML = `<kbd>F12</kbd>Cobrar e imprimir`;
+  b.onclick = () => cobrarDesdeTecla(true);
   menu.appendChild(b);
-});
+}
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "F11" || e.key === "F12") {
+  if (e.key === "F12") {
     e.preventDefault();
-    cobrarDesdeTecla(e.key === "F11");
+    cobrarDesdeTecla(true);
     return;
   }
-  // En Ventas, F5 a F10 son de la venta (cambiar, pendiente, entradas, salidas, verificador, buscar).
-  if (moduloActual === 0 && /^F(5|6|7|8|9|10)$/.test(e.key)) return;
+  // En Ventas, F5 a F11 son de la venta (cambiar, pendiente, entradas, salidas, precio, buscar, mayoreo).
+  if (moduloActual === 0 && /^F(5|6|7|8|9|10|11)$/.test(e.key)) return;
+  // F1 a F4 abren las pantallas principales.
   const n = Number(e.key.replace("F", ""));
-  if (/^F\d+$/.test(e.key) && n >= 1 && n <= MODULOS.length && puedeVer(n - 1)) {
+  if (/^F\d+$/.test(e.key) && n >= 1 && n <= 4 && puedeVer(n - 1)) {
     e.preventDefault();
     activar(n - 1);
   }
