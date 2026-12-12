@@ -103,19 +103,35 @@ function activar(indice) {
   window.__unsubVista?.();
   window.__unsubVista = null;
   const modulo = MODULOS[indice];
-  [...menu.children].forEach((b, i) => b.classList.toggle("activo", i === indice));
+  botonesModulo.forEach((b, i) => b.classList.toggle("activo", i === indice));
   vista.innerHTML = "";
   modulo.render(vista);
 }
 
+// Barra principal como en Eleventa; el resto de pantallas va en el menú "Más".
+const PRINCIPALES = ["Ventas", "Clientes", "Productos", "Inventario", "Configuración", "Corte"];
+const masMenu = document.getElementById("masMenu");
 const botonesModulo = [];
 MODULOS.forEach((m, i) => {
   const b = document.createElement("button");
   b.innerHTML = `${m.tecla ? `<kbd>${m.tecla}</kbd>` : ""}<span class="ico" aria-hidden="true">${ICONOS[m.nombre] || ""}</span>${m.nombre}`;
-  b.onclick = () => activar(i);
-  menu.appendChild(b);
+  b.onclick = () => { activar(i); cerrarDesplegables(); };
+  (PRINCIPALES.includes(m.nombre) ? menu : masMenu).appendChild(b);
   botonesModulo.push(b);
 });
+
+// Menús desplegables (Más y Turno): se abren y cierran con un clic.
+function cerrarDesplegables() {
+  document.querySelectorAll(".dropdown").forEach((d) => (d.hidden = true));
+}
+function alternarDesplegable(panel) {
+  const abrir = panel.hidden;
+  cerrarDesplegables();
+  panel.hidden = !abrir;
+}
+document.getElementById("btnMas").onclick = (e) => { e.stopPropagation(); alternarDesplegable(masMenu); };
+document.getElementById("btnTurno").onclick = (e) => { e.stopPropagation(); alternarDesplegable(document.getElementById("turnoMenu")); };
+document.addEventListener("click", cerrarDesplegables);
 
 // Un módulo se ve si no está oculto en Configuración (Opciones habilitadas) y el cajero tiene permiso.
 // Configuración no se puede ocultar, para poder volver a activar los demás.
@@ -148,13 +164,6 @@ document.getElementById("btnCerrarApp").onclick = () => {
     window.mitienda?.ventana?.salir();
   }
 };
-{
-  const b = document.createElement("button");
-  b.innerHTML = `<kbd>F12</kbd>Cobrar e imprimir`;
-  b.onclick = () => cobrarDesdeTecla(true);
-  menu.appendChild(b);
-}
-
 document.addEventListener("keydown", (e) => {
   if (e.key === "F12") {
     e.preventDefault();
