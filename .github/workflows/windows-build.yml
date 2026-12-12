@@ -8,6 +8,11 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar la versión de package.json como release (para que las PC se actualicen)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,11 +34,11 @@ jobs:
         run: npm install
 
       - name: Build installer (prueba)
-        if: github.ref_type != 'tag'
+        if: github.ref_type != 'tag' && inputs.publicar != true
         run: npm run dist
 
       - name: Build and publish release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.publicar == true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run release
