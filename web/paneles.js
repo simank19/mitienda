@@ -3,6 +3,7 @@
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { db, sesionLista } from "../renderer/firebase.js";
 import { hoyISO, rangoPeriodo } from "../renderer/util.js";
+import { ORDENES, ordenar } from "../renderer/ordenProductos.js";
 
 const formato = (v) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(Number(v) || 0);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -123,7 +124,8 @@ async function mostrar(app, clave) {
 // ---- Inventario ----
 function vistaInventario(cont) {
   cont.innerHTML = `<input id="buscar" placeholder="Buscar producto o código" style="margin-bottom:10px" />
-    <div class="pv-botones"><button id="soloHoy">Ingresados hoy</button></div>
+    <div class="pv-botones"><button id="soloHoy">Ingresados hoy</button>
+      <select id="orden" style="width:auto">${ORDENES.map((o) => `<option value="${o.id}">${o.texto}</option>`).join("")}</select></div>
     <div class="pv-tarjetas" id="res"></div><div id="lista"></div>`;
   let productos = [];
   let soloHoy = false;
@@ -136,9 +138,9 @@ function vistaInventario(cont) {
     const valor = activos.reduce((s, p) => s + (p.existencia || 0) * (p.costo || 0), 0);
     cont.querySelector("#res").innerHTML = tarjeta("Productos", activos.length)
       + tarjeta("Bajo mínimo", activos.filter(bajo).length) + tarjeta("Valor a costo", formato(valor));
-    const lista = activos
-      .filter((p) => !q || String(p.descripcion || "").toLowerCase().includes(q) || String(p.codigo || "").includes(q))
-      .sort((a, b) => String(a.descripcion).localeCompare(String(b.descripcion), "es"));
+    const lista = ordenar(activos
+      .filter((p) => !q || String(p.descripcion || "").toLowerCase().includes(q) || String(p.codigo || "").includes(q)),
+      cont.querySelector("#orden").value);
     cont.querySelector("#lista").innerHTML = lista.map((p) => `
       <div class="pv-fila ${bajo(p) ? "pv-bajo" : ""}">
         <span><strong>${esc(p.descripcion)}</strong><br><small>${esc(p.codigo || "")} · ${esc(p.departamento || "")}</small></span>
@@ -147,6 +149,7 @@ function vistaInventario(cont) {
   };
   cont.querySelector("#buscar").addEventListener("input", pintar);
   cont.querySelector("#soloHoy").addEventListener("click", () => { soloHoy = !soloHoy; pintar(); });
+  cont.querySelector("#orden").addEventListener("change", pintar);
   escuchar(collection(db, "productos"), (lista) => { productos = lista; pintar(); });
 }
 

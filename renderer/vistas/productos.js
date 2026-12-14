@@ -314,7 +314,7 @@ export function renderProductos(vista) {
     if (editandoId) {
       // Al modificar no se cambia la existencia: eso se hace con Ajustes para que quede en el kárdex.
       const { existencia: _e, creado: _c, fechaIngreso: _f, ingresoTexto: _i, ...cambios } = datos;
-      await updateDoc(doc(db, "productos", editandoId), { ...cambios, modificadoTexto: fechaHoraTexto() });
+      await updateDoc(doc(db, "productos", editandoId), { ...cambios, modificadoTexto: fechaHoraTexto(), modificado: serverTimestamp() });
       salirEdicion();
       return;
     }
@@ -380,10 +380,10 @@ export function renderProductos(vista) {
       else if (b.dataset.kardex) mostrarKardex(b.dataset.kardex);
       else if (b.dataset.eliminar) {
         if (!confirm("¿Mover este producto a la papelera? Podrás restaurarlo después.")) return;
-        await updateDoc(doc(db, "productos", b.dataset.eliminar), { activo: false, eliminadoTexto: fechaHoraTexto() });
+        await updateDoc(doc(db, "productos", b.dataset.eliminar), { activo: false, eliminadoTexto: fechaHoraTexto(), modificado: serverTimestamp() });
         await registrarMovimiento(b.dataset.eliminar, { tipo: "eliminado", cantidad: 0, motivo: "Movido a papelera" });
       } else if (b.dataset.restaurar) {
-        await updateDoc(doc(db, "productos", b.dataset.restaurar), { activo: true });
+        await updateDoc(doc(db, "productos", b.dataset.restaurar), { activo: true, modificado: serverTimestamp() });
         await registrarMovimiento(b.dataset.restaurar, { tipo: "restaurado", cantidad: 0, motivo: "Restaurado desde papelera" });
       }
     } catch (err) {

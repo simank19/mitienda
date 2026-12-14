@@ -66,7 +66,7 @@ export function abrirAgregar(p) {
     const nuevoCosto = redondear2(costoPromedio(existAnt, p.costo || 0, cant, cc));
     const precio = redondear2(d.get("precio"));
     await runTransaction(db, async (tx) => {
-      tx.update(doc(db, "productos", p.id), { existencia: existAnt + cant, costo: nuevoCosto, precio });
+      tx.update(doc(db, "productos", p.id), { existencia: existAnt + cant, costo: nuevoCosto, precio, modificado: serverTimestamp() });
     });
     await registrarMovimiento(p.id, {
       tipo: "entrada", cantidad: cant, sentido: "+", existenciaAnterior: existAnt, existenciaResultante: existAnt + cant,
@@ -121,7 +121,7 @@ export function abrirAjuste(p) {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       existAnt = snap.data().existencia || 0;
-      tx.update(ref, { existencia: nueva, costo, precio });
+      tx.update(ref, { existencia: nueva, costo, precio, modificado: serverTimestamp() });
     });
     const diff = nueva - existAnt;
     await registrarMovimiento(p.id, {

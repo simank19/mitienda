@@ -1,8 +1,9 @@
-import { collection, onSnapshot, query, where, getDocs } from "firebase/firestore";
+import { collection, onSnapshot, query, where, getDocs, doc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase.js";
-import { formatoCOP, hoyISO } from "../util.js";
+import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 import { gananciaUnitaria, margenPorcentaje } from "../costos.js";
-import { abrirAgregar, abrirAjuste } from "./movimientos.js";
+import { abrirAgregar, abrirAjuste, registrarMovimiento } from "./movimientos.js";
+import { ORDENES, ordenar } from "../ordenProductos.js";
 import { exportarInventario } from "./excel.js";
 
 const SUBTABS = [
@@ -102,9 +103,12 @@ export function renderInventario(vista) {
     panel.innerHTML = `
       <div class="card">
         <h3 style="margin-top:0">${titulo}</h3>
-        <input id="q" placeholder="Buscar por código o descripción" style="width:100%" />
+        <div class="fila" style="gap:8px">
+          <input id="q" placeholder="Buscar por código o descripción" style="flex:1" />
+          <select id="orden">${ORDENES.map((o) => `<option value="${o.id}">${o.texto}</option>`).join("")}</select>
+        </div>
         <div style="overflow:auto;margin-top:10px"><table>
-          <thead><tr><th>Código</th><th>Descripción</th><th class="num">Existencia</th><th class="num">Costo</th><th class="num">Precio</th><th></th></tr></thead>
+          <thead><tr><th>Código</th><th>Descripción</th><th class="num">Existencia</th><th class="num">Costo</th><th class="num">Precio</th><th></th><th></th></tr></thead>
           <tbody id="tb"></tbody>
         </table></div>
       </div>`;
@@ -114,15 +118,30 @@ export function renderInventario(vista) {
       const t = q.value.trim().toLowerCase();
       const lista = productos.filter((p) => p.activo !== false &&
         (!t || (p.codigo || "").toLowerCase().includes(t) || (p.descripcion || "").toLowerCase().includes(t)));
-      tb.innerHTML = lista.map((p) => `<tr>
+      tb.innerHTML = ordenar(lista, panel.querySelector("#orden").value).map((p) => `<tr>
         <td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
         <td class="num">${p.existencia ?? 0}</td><td class="num">${formatoCOP(p.costo)}</td>
         <td class="num">${formatoCOP(p.precio)}</td>
-        <td><button class="btn sec" data-id="${p.id}">${boton}</button></td></tr>`).join("")
-        || `<tr><td colspan="6">Sin productos</td></tr>`;
+        <td><button class="btn sec" data-id="${p.id}">${boton}</button></td>
+        <td><button class="btn peligro" data-borrar="${p.id}">Eliminar</button></td></tr>`).join("")
+        || `<tr><td colspan="7">Sin productos</td></tr>`;
     };
     q.addEventListener("input", pintar);
-    tb.addEventListener("click", (e) => {
+    panel.querySelector("#orden").addEventListener("change", pintar);
+    tb.addEventListener("click", async (e) => {
+      const borrar = e.target.closest("button[data-borrar]");
+      if (borrar) {
+        // Dos clics dentro de la app (confirm no se muestra en Electron): el primero pide confirmación.
+        if (borrar.dataset.confirmar !== "1") {
+          borrar.dataset.confirmar = "1";
+          borrar.textContent = "¿Confirmar?";
+          return;
+        }
+        const id = borrar.dataset.borrar;
+        await updateDoc(doc(db, "productos", id), { activo: false, eliminadoTexto: fechaHoraTexto(), modificado: serverTimestamp() });
+        await registrarMovimiento(id, { tipo: "eliminado", cantidad: 0, motivo: "Movido a papelera" });
+        return;
+      }
       const b = e.target.closest("button[data-id]");
       if (b) accion(productos.find((x) => x.id === b.dataset.id));
     });
