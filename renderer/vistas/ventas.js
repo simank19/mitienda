@@ -8,6 +8,8 @@ import { gananciaUnitaria } from "../costos.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../promos.js";
 import { htmlTicket } from "../ticket.js";
 import { abrirMovimientoCaja, abrirHistorial } from "./caja.js";
+import { tomarNumeroTicket } from "../contadores.js";
+let reservaInicialPC = null;
 
 const MEDIOS_DEFECTO = ["Nequi", "Daviplata", "Bre-B", "Otro"];
 const medios = () => window.__config?.mediosTransferencia?.length ? window.__config.mediosTransferencia : MEDIOS_DEFECTO;
@@ -54,6 +56,7 @@ export function renderVentas(vista) {
           <button class="tecla" id="kReimprimirTecla" title="Vuelve a imprimir la última venta">Reimprimir</button>
         </div>
       </div>
+      <div id="avisoCel" hidden style="background:var(--bg-accent);color:var(--text-accent);border-radius:8px;padding:8px 12px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px"></div>
       <div class="venta-tickets" id="pestanas"></div>
       <div class="venta-cuerpo">
         <div class="venta-lista">
@@ -109,6 +112,9 @@ export function renderVentas(vista) {
   let activo = 0;
   let seleccion = -1;
   let numTicket = 1;
+  // El número del primer ticket se toma una vez por sesión del programa (no en cada visita a Ventas).
+  reservaInicialPC ??= tomarNumeroTicket().catch(() => null);
+  reservaInicialPC.then((n) => { if (n == null) return; numTicket = n; tickets[0].nombre = `Ticket ${n}`; pintar(); });
   const car = () => tickets[activo].items;
   const ticketActual = () => tickets[activo];
   let ultimaVenta = null;
@@ -130,10 +136,19 @@ export function renderVentas(vista) {
       snap.docChanges().forEach((ch) => {
         if (ch.type === "added" && !snap.metadata.fromCache) {
           window.mitienda?.guardarRespaldo?.(`venta-celular-${ch.doc.id}.json`, { id: ch.doc.id, ...ch.doc.data() });
+          mostrarAvisoCelular(ch.doc.data());
         }
       });
     }),
   ];
+  // Aviso de una venta cobrada en el celular; no cambia el ticket que se está cobrando en la PC.
+  function mostrarAvisoCelular(v) {
+    const av = vista.querySelector("#avisoCel");
+    const hora = v.creado?.toDate ? v.creado.toDate().toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }) : "";
+    av.innerHTML = `<span>Venta desde el celular cobrada · ${v.total ? `$${Math.round(v.total).toLocaleString("es-CO")}` : ""} · ${esc(hora)}</span><button class="btn sec" id="cerrarAvisoCel">Cerrar</button>`;
+    av.hidden = false;
+    av.querySelector("#cerrarAvisoCel").addEventListener("click", () => { av.hidden = true; });
+  }
   window.__unsubVista?.();
   window.__unsubVista = () => unsubs.forEach((u) => u());
   // F11: mayoreo. F12: cobra e imprime el ticket (lo maneja app.js).
@@ -245,12 +260,20 @@ export function renderVentas(vista) {
     codigo.focus();
   }
 
+  // Ticket nuevo: toma el siguiente número compartido con el celular (sin esperar para no trabar la caja).
+  function nuevoTicket() {
+    numTicket++;
+    const nuevo = { nombre: `Ticket ${numTicket}`, items: [], clienteId: "", mayoreo: false, pendiente: false };
+    tickets.push(nuevo);
+    tomarNumeroTicket().then((n) => { nuevo.nombre = `Ticket ${n}`; numTicket = n; pintar(); }).catch(() => {});
+    return nuevo;
+  }
+
   function pendiente() {
     const t = tickets[activo];
     if (!t.items.length) return toastMsg("No hay artículos para dejar pendiente.");
     t.pendiente = true;
-    numTicket++;
-    tickets.push({ nombre: `Ticket ${numTicket}`, items: [], clienteId: "", mayoreo: false, pendiente: false });
+    nuevoTicket();
     activo = tickets.length - 1;
     seleccion = -1;
     pintar();
@@ -545,7 +568,7 @@ export function renderVentas(vista) {
         if (window.__config?.cajonAuto && pagos.some((p) => p.metodo === "efectivo")) abrirCajon();
         dlg.close();
         tickets.splice(activo, 1);
-        if (!tickets.length) { numTicket++; tickets.push({ nombre: `Ticket ${numTicket}`, items: [], clienteId: "", mayoreo: false, pendiente: false }); }
+        if (!tickets.length) nuevoTicket();
         activo = Math.min(activo, tickets.length - 1);
         seleccion = -1;
         pintar();

@@ -7,6 +7,7 @@ import {
 import { db, sesionLista } from "../renderer/firebase.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../renderer/promos.js";
 import { iniciarPanel } from "./paneles.js";
+import { tomarNumeroTicket } from "../renderer/contadores.js";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
 
@@ -55,6 +56,8 @@ async function iniciar() {
     app.innerHTML = `<div class="aviso">Esta caja no está activa. Genera un nuevo QR desde la PC.</div>`;
     return;
   }
+  // Número del ticket que se abre en el celular: sale del contador compartido con la PC.
+  tomarNumeroTicket().then((n) => { numTicket = n; pintar(); }).catch(() => {});
   onSnapshot(collection(db, "productos"), (snap) => {
     productos = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.activo !== false);
     pintar();
@@ -176,14 +179,34 @@ async function escanear(onCodigo) {
     cont.innerHTML = "";
   };
   cont.querySelector("#cerrarCam").onclick = cerrar;
-  const reader = new BrowserMultiFormatReader(HINTS_CAMARA, 250);
-  controles = await reader.decodeFromVideoElement(video, (resultado) => {
-    if (resultado && !cerrado) {
-      const codigo = resultado.getText();
-      cerrar();
-      onCodigo(codigo);
-    }
-  });
+  if ("BarcodeDetector" in window) {
+    // Lector nativo del navegador: más rápido que ZXing cuando está disponible.
+    const detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "qr_code"] });
+    let activo = true;
+    controles = { stop: () => { activo = false; } };
+    const bucle = async () => {
+      if (!activo || cerrado) return;
+      try {
+        const lectura = await detector.detect(video);
+        if (lectura.length && !cerrado) {
+          cerrar();
+          onCodigo(lectura[0].rawValue);
+          return;
+        }
+      } catch (err) { /* sigue intentando */ }
+      setTimeout(bucle, 60);
+    };
+    bucle();
+  } else {
+    const reader = new BrowserMultiFormatReader(HINTS_CAMARA, 100);
+    controles = await reader.decodeFromVideoElement(video, (resultado) => {
+      if (resultado && !cerrado) {
+        const codigo = resultado.getText();
+        cerrar();
+        onCodigo(codigo);
+      }
+    });
+  }
   if (cerrado) controles.stop();
 }
 
@@ -234,7 +257,8 @@ function cobrar(msg) {
   }
   batch.commit(); // no se espera: sin internet queda en cola y se envía al reconectar
   const ticketCobrado = numTicket;
-  numTicket++;
+  // El siguiente ticket toma el siguiente número compartido (sin esperar para no trabar el cobro sin internet).
+  tomarNumeroTicket().then((n) => { numTicket = n; pintar(); }).catch(() => { numTicket = ticketCobrado + 1; pintar(); });
   carrito = [];
   pintar();
   const aviso = document.createElement("p");
