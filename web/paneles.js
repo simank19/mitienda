@@ -87,11 +87,15 @@ async function mostrar(app, clave) {
 // ---- Inventario ----
 function vistaInventario(cont) {
   cont.innerHTML = `<input id="buscar" placeholder="Buscar producto o código" style="margin-bottom:10px" />
+    <div class="pv-botones"><button id="soloHoy">Ingresados hoy</button></div>
     <div class="pv-tarjetas" id="res"></div><div id="lista"></div>`;
   let productos = [];
+  let soloHoy = false;
+  const inicioHoy = new Date(hoyISO() + "T00:00:00").getTime();
   const pintar = () => {
     const q = cont.querySelector("#buscar").value.trim().toLowerCase();
-    const activos = productos.filter((p) => p.activo !== false);
+    cont.querySelector("#soloHoy").classList.toggle("on", soloHoy);
+    const activos = productos.filter((p) => p.activo !== false && (!soloHoy || ms(p.creado) >= inicioHoy));
     const bajo = (p) => (p.existencia || 0) <= (p.minimo ?? 3);
     const valor = activos.reduce((s, p) => s + (p.existencia || 0) * (p.costo || 0), 0);
     cont.querySelector("#res").innerHTML = tarjeta("Productos", activos.length)
@@ -106,6 +110,7 @@ function vistaInventario(cont) {
       </div>`).join("") || `<p class="vacio">Sin productos.</p>`;
   };
   cont.querySelector("#buscar").addEventListener("input", pintar);
+  cont.querySelector("#soloHoy").addEventListener("click", () => { soloHoy = !soloHoy; pintar(); });
   escuchar(collection(db, "productos"), (lista) => { productos = lista; pintar(); });
 }
 
