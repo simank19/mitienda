@@ -4,6 +4,7 @@ import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/f
 import { db, sesionLista } from "../renderer/firebase.js";
 import { hoyISO, rangoPeriodo } from "../renderer/util.js";
 import { ORDENES, ordenar } from "../renderer/ordenProductos.js";
+import { devolverVenta } from "../renderer/devolucion.js";
 
 const formato = (v) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(Number(v) || 0);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -181,9 +182,14 @@ function vistaVentas(cont) {
         + tarjeta("Ganancia", formato(ganancia)) + tarjeta("Devueltas", ordenadas.length - validas.length);
       cont.querySelector("#lista").innerHTML = ordenadas.map((v) => `
         <div class="pv-fila ${v.devuelta ? "pv-bajo" : ""}">
-          <span><strong>${hora(v.creado)}</strong> · ${esc(v.cajero || "")}<br><small>${(v.items || []).length} artículos · ${esc(v.origen || "")}</small></span>
-          <span style="text-align:right">${formato(v.total)}<br><small>${v.devuelta ? "DEVUELTA" : ""}</small></span>
+          <span><strong>${hora(v.creado)}</strong> · ${esc(v.cajero || "")}<br><small>${(v.items || []).map((it) => `${it.cantidad}× ${esc(it.descripcion)}`).join(", ") || "Sin artículos"} · ${esc(v.origen || "")}</small></span>
+          <span style="text-align:right">${formato(v.total)}<br>${v.devuelta ? "<small>DEVUELTA</small>" : `<button class="btn sec" data-dev="${v.id}" style="padding:6px 10px;font-size:13px;margin-top:4px">Devolver</button>`}</span>
         </div>`).join("") || `<p class="vacio">Sin ventas ese día.</p>`;
+      cont.querySelectorAll("[data-dev]").forEach((b) => b.onclick = async () => {
+        try { b.disabled = true; await devolverVenta(lista.find((x) => x.id === b.dataset.dev), "Celular (admin)"); }
+        catch (e) { alert(e.message || "No se pudo devolver"); }
+        finally { b.disabled = false; }
+      });
     });
   };
   cont.querySelector("#vAyer").addEventListener("click", () => { dia = diaAnterior(dia); cargarDia(); });

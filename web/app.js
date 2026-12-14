@@ -8,6 +8,8 @@ import { db, sesionLista } from "../renderer/firebase.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../renderer/promos.js";
 import { iniciarPanel } from "./paneles.js";
 import { tomarNumeroTicket } from "../renderer/contadores.js";
+import { devolverVenta } from "../renderer/devolucion.js";
+import { query, where } from "firebase/firestore";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
 
@@ -72,7 +74,11 @@ async function iniciar() {
 function pintar() {
   const total = carrito.reduce((s, i) => s + infoLinea(i).importe, 0);
   app.innerHTML = `
-    <div style="font-size:17px;font-weight:700;margin:0 0 8px">🧾 Ticket ${numTicket}</div>
+    <div style="display:flex;align-items:center;gap:6px;margin:0 0 8px">
+      <div style="font-size:17px;font-weight:700;flex:1">🧾 Ticket ${numTicket}</div>
+      <button id="verVentas" class="btn sec" style="padding:8px 10px;font-size:13px">Ventas y devoluciones</button>
+      <button id="salirCaja" class="btn sec" style="padding:8px 10px;font-size:13px">Salir de caja</button>
+    </div>
     <div class="fila">
       <input id="codigo" placeholder="Código de barras" inputmode="numeric" />
       <button id="escanear" class="btn sec" title="Escanear con cámara">📷</button>
@@ -97,7 +103,7 @@ function pintar() {
       </select>
       <div id="extra"></div>
       <button id="cobrar" class="btn grande" ${carrito.length ? "" : "disabled"}>Cobrar</button>
-      <button id="vaciar" class="btn sec">Vaciar</button>
+      <button id="vaciar" class="btn sec">Cancelar venta</button>
     </div>
     <div id="video" hidden></div>`;
 
@@ -132,7 +138,10 @@ function pintar() {
   document.getElementById("agregar").onclick = () => agregar(codigo.value);
   codigo.addEventListener("keydown", (e) => { if (e.key === "Enter") agregar(codigo.value); });
   document.getElementById("escanear").onclick = () => escanear(agregar);
-  document.getElementById("vaciar").onclick = () => { carrito = []; pintar(); };
+  document.getElementById("vaciar").onclick = () => { if (carrito.length && !confirm("¿Cancelar esta venta? Se quitan todos los artículos del ticket.")) return; carrito = []; pintar(); };
+  // Volver al panel completo (inventario, ventas, cortes, reportes…) como administrador
+  document.getElementById("salirCaja").onclick = () => { if (carrito.length && !confirm("Hay artículos en el ticket. ¿Salir de la caja de todos modos?")) return; location.href = location.pathname; };
+  document.getElementById("verVentas").onclick = () => ventasDelDia();
   document.getElementById("cobrar").onclick = () => cobrar(msg);
   app.querySelectorAll(".acc button").forEach((b) => b.onclick = () => {
     const i = carrito.find((x) => x.productoId === b.dataset.id);
@@ -266,4 +275,39 @@ function cobrar(msg) {
   aviso.textContent = `Ticket ${ticketCobrado} registrado${cambio ? ` · cambio ${formato(cambio)}` : ""}. Se sincroniza con la PC.`;
   app.prepend(aviso);
   setTimeout(() => aviso.remove(), 5000);
+}
+
+// Ventas de hoy en esta caja (y las demás), con botón para devolver una venta completa: regresa el inventario y la marca como devuelta.
+let desVentas = null;
+function ventasDelDia() {
+  const dlg = document.createElement("div");
+  dlg.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:flex-end;justify-content:center";
+  dlg.innerHTML = `<div style="background:var(--panel);border:1px solid var(--borde);border-radius:16px 16px 0 0;width:100%;max-width:560px;max-height:85vh;overflow:auto;padding:14px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1;font-size:17px">Ventas de hoy</b><button class="btn sec" id="cerrarV">Cerrar</button></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--suave);margin-bottom:8px"><input type="checkbox" id="soloCaja" checked style="width:auto"> Solo las de este celular</label>
+    <div id="listaV"><p class="vacio">Cargando…</p></div></div>`;
+  document.body.appendChild(dlg);
+  const cerrar = () => { desVentas?.(); desVentas = null; dlg.remove(); };
+  dlg.querySelector("#cerrarV").onclick = cerrar;
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) cerrar(); });
+  let ventas = [];
+  const pintarV = () => {
+    const solo = dlg.querySelector("#soloCaja").checked;
+    const lista = ventas.filter((v) => !solo || v.cajaId === cajaId).sort((a, b) => (b.creado?.toMillis?.() || 0) - (a.creado?.toMillis?.() || 0));
+    dlg.querySelector("#listaV").innerHTML = lista.map((v) => `
+      <div class="item" style="align-items:flex-start">
+        <div style="flex:1"><strong>${esc(v.fechaTexto || "")}</strong> · ${formato(v.total)}<br><small style="color:var(--suave)">${(v.items || []).map((it) => `${it.cantidad}× ${esc(it.descripcion)}`).join(", ")} · ${esc(v.metodo || "")}</small></div>
+        ${v.devuelta ? `<small style="color:var(--alerta)">DEVUELTA</small>` : `<button class="btn sec" data-dev="${v.id}" style="padding:8px 10px;font-size:13px">Devolver</button>`}
+      </div>`).join("") || `<p class="vacio">Sin ventas hoy${solo ? " en este celular" : ""}.</p>`;
+    dlg.querySelectorAll("[data-dev]").forEach((b) => b.onclick = async () => {
+      try {
+        b.disabled = true;
+        await devolverVenta(ventas.find((x) => x.id === b.dataset.dev), "Caja celular");
+        // El inventario cambió: se vuelve a cargar al recibir los productos
+      } catch (e) { alert(e.message || "No se pudo devolver"); }
+      finally { b.disabled = false; }
+    });
+  };
+  dlg.querySelector("#soloCaja").onchange = pintarV;
+  desVentas = onSnapshot(query(collection(db, "ventas"), where("dia", "==", hoy())), (s) => { ventas = s.docs.map((d) => ({ id: d.id, ...d.data() })); pintarV(); });
 }
