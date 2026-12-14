@@ -167,8 +167,8 @@ export function renderVentas(vista) {
     else if (e.key === "F8") { e.preventDefault(); abrirMovimientoCaja("salida"); }
     else if (e.key === "F9") { e.preventDefault(); verificador(); }
     else if (e.key === "F10") { e.preventDefault(); buscarProducto(); }
-    else if (e.key === "Insert") { e.preventDefault(); toastMsg("Artículos varios: próximamente."); }
-    else if (e.ctrlKey && e.key.toLowerCase() === "p") { e.preventDefault(); buscarProducto(); }
+    else if (e.key === "Insert") { e.preventDefault(); productoComun("Varios"); }
+    else if (e.ctrlKey && e.key.toLowerCase() === "p") { e.preventDefault(); productoComun(""); }
     else if (e.key === "Delete" && document.activeElement !== codigo) { e.preventDefault(); eliminarSeleccion(); }
   };
   document.addEventListener("keydown", onKey);
@@ -179,8 +179,8 @@ export function renderVentas(vista) {
     agregarPorCodigo(codigo.value.trim());
   });
   vista.querySelector("#btnAgregar").addEventListener("click", () => agregarPorCodigo(codigo.value.trim()));
-  vista.querySelector("#kInsVarios").addEventListener("click", () => toastMsg("Artículos varios: próximamente."));
-  vista.querySelector("#kCtrlP").addEventListener("click", buscarProducto);
+  vista.querySelector("#kInsVarios").addEventListener("click", () => productoComun("Varios"));
+  vista.querySelector("#kCtrlP").addEventListener("click", () => productoComun(""));
   vista.querySelector("#kF10").addEventListener("click", buscarProducto);
   vista.querySelector("#kF11").addEventListener("click", toggleMayoreo);
   vista.querySelector("#kF7").addEventListener("click", () => abrirMovimientoCaja("entrada"));
@@ -315,6 +315,42 @@ export function renderVentas(vista) {
       pintar();
     });
     dlg.showModal();
+  }
+
+  // Ctrl+P «Producto común» e Ins «Varios»: vender algo que no está en el inventario (como en Eleventa).
+  // Solo pide descripción, precio y cantidad; no descuenta existencias.
+  function productoComun(desc0) {
+    const dlg = document.createElement("dialog");
+    dlg.innerHTML = `
+      <form method="dialog" class="card" style="min-width:420px">
+        <h3 style="margin-top:0">${desc0 ? "Varios (Ins)" : "Producto común (Ctrl+P)"}</h3>
+        <p style="margin:0 0 10px;opacity:.75">Para vender algo que no está en el inventario. No descuenta existencias.</p>
+        <div class="grid-form">
+          <label>Descripción<input name="desc" value="${esc(desc0)}" required placeholder="Ej. Bolsa, servicio, artículo suelto" /></label>
+          <label>Precio (COP)<input name="precio" type="number" min="1" step="1" required /></label>
+          <label>Cantidad<input name="cant" type="number" min="1" step="1" value="1" required /></label>
+        </div>
+        <p class="alerta" id="err"></p>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+          <button class="btn sec" value="cancel">Cancelar</button>
+          <button class="btn" id="ok" type="button">Agregar</button>
+        </div>
+      </form>`;
+    document.body.appendChild(dlg);
+    const f = (n) => dlg.querySelector(`[name=${n}]`);
+    const ok = () => {
+      const descripcion = f("desc").value.trim() || "Producto común";
+      const precio = Math.round(Number(f("precio").value) || 0);
+      const cantidad = Math.max(1, Math.round(Number(f("cant").value) || 1));
+      if (precio <= 0) { dlg.querySelector("#err").textContent = "Escribe el precio."; f("precio").focus(); return; }
+      car().push({ productoId: "", comun: true, codigo: "", descripcion, departamento: "Sin Departamento", precio, costo: 0, existencia: 1e9, cantidad });
+      dlg.close(); pintar(); codigo.focus();
+    };
+    dlg.querySelector("#ok").addEventListener("click", ok);
+    dlg.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ok(); } });
+    dlg.addEventListener("close", () => dlg.remove());
+    dlg.showModal();
+    (desc0 ? f("precio") : f("desc")).focus();
   }
 
   function buscarProducto() {
@@ -602,6 +638,7 @@ export function renderVentas(vista) {
     await runTransaction(db, async (tx) => {
       const leidos = [];
       for (const it of items) {
+        if (!it.productoId) continue; // producto común / varios: no está en el inventario
         const ref = doc(db, "productos", it.productoId);
         const snap = await tx.get(ref);
         if (!snap.exists()) throw new Error(`${it.descripcion} ya no existe.`);
