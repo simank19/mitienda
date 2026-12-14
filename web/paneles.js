@@ -34,6 +34,7 @@ const ESTILOS = `
 const VISTAS = [
   ["inv", "Inventario", vistaInventario],
   ["ventas", "Ventas hoy", vistaVentas],
+  ["cierre", "Cierre del día", vistaCierre],
   ["dev", "Devoluciones", vistaDevoluciones],
   ["mov", "Movimientos", vistaMovimientos],
   ["cortes", "Cortes", vistaCortes],
@@ -124,6 +125,37 @@ function vistaVentas(cont) {
         <span style="text-align:right">${formato(v.total)}<br><small>${v.devuelta ? "DEVUELTA" : ""}</small></span>
       </div>`).join("") || `<p class="vacio">Sin ventas hoy.</p>`;
   });
+}
+
+// ---- Cierre del día (solo para ver) ----
+function vistaCierre(cont) {
+  cont.innerHTML = `<div class="pv-tarjetas" id="res"></div><div id="pagos"></div>`;
+  const hoy = hoyISO();
+  let ventasHoy = [];
+  let cortesHoy = [];
+  const pintarCierre = () => {
+    const validas = ventasHoy.filter((v) => !v.devuelta);
+    const devueltas = ventasHoy.filter((v) => v.devuelta);
+    const total = validas.reduce((s, v) => s + (v.total || 0), 0);
+    const ganancia = validas.reduce((s, v) => s + (v.ganancia || 0), 0);
+    const pagado = (m) => validas.reduce((s, v) => s + ((v.pagos || []).filter((p) => p.metodo === m).reduce((t, p) => t + (p.monto || 0), 0)), 0);
+    const efectivo = pagado("efectivo");
+    const cajaInicial = cortesHoy.filter((c) => c.modo === "cajero").reduce((s, c) => s + (c.fondoInicial || 0), 0);
+    const hayCaja = cortesHoy.some((c) => c.modo === "cajero" && c.fondoInicial != null);
+    const devolucionesEfectivo = devueltas.reduce((s, v) => s + (v.totalDevuelto || 0), 0);
+    cont.querySelector("#res").innerHTML = tarjeta("Total vendido", formato(total))
+      + tarjeta("Ventas", validas.length) + tarjeta("Ganancia", formato(ganancia))
+      + tarjeta("Caja inicial", hayCaja ? formato(cajaInicial) : "Sin registrar")
+      + tarjeta("Efectivo esperado", hayCaja ? formato(cajaInicial + efectivo - devolucionesEfectivo) : formato(efectivo))
+      + tarjeta("Devoluciones", formato(devolucionesEfectivo));
+    cont.querySelector("#pagos").innerHTML = `
+      <div class="pv-fila"><span>Efectivo</span><span>${formato(efectivo)}</span></div>
+      <div class="pv-fila"><span>Tarjeta</span><span>${formato(pagado("tarjeta"))}</span></div>
+      <div class="pv-fila"><span>Vales</span><span>${formato(pagado("vales"))}</span></div>
+      <div class="pv-fila"><span>Crédito</span><span>${formato(pagado("credito"))}</span></div>`;
+  };
+  escuchar(query(collection(db, "ventas"), where("dia", "==", hoy)), (lista) => { ventasHoy = lista; pintarCierre(); });
+  escuchar(query(collection(db, "cortes"), where("dia", "==", hoy)), (lista) => { cortesHoy = lista; pintarCierre(); });
 }
 
 // ---- Devoluciones ----
