@@ -165,11 +165,13 @@ document.getElementById("btnCerrarApp").onclick = () => {
   }
 };
 document.addEventListener("keydown", (e) => {
-  if (e.key === "F12") {
+  if (e.key === "F12" && !document.querySelector("dialog[open]")) {
     e.preventDefault();
     cobrarDesdeTecla(true);
     return;
   }
+  // Con una ventana abierta (p. ej. el cobro), las teclas F las maneja esa ventana.
+  if (document.querySelector("dialog[open]")) return;
   // En Ventas, F5 a F11 son de la venta (cambiar, pendiente, entradas, salidas, precio, buscar, mayoreo).
   if (moduloActual === 0 && /^F(5|6|7|8|9|10|11)$/.test(e.key)) return;
   // F1 a F4 abren las pantallas principales.

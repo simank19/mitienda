@@ -517,6 +517,7 @@ export function renderVentas(vista) {
       return;
     }
     const total = totalCarrito();
+    let imprimir = conTicket;
     const dlg = document.createElement("dialog");
     dlg.innerHTML = `
       <form method="dialog" class="card" style="min-width:600px" id="fCobro">
@@ -536,9 +537,10 @@ export function renderVentas(vista) {
         </div>
         <p class="alerta" id="errCobro"></p>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
-          <small style="margin-right:auto;align-self:center;opacity:.7">← → moverse · ↑ ↓ elegir · + otra forma · Enter cobrar · Esc cancelar</small>
+          <small style="margin-right:auto;align-self:center;opacity:.7"><b>F1</b> cobrar e imprimir · <b>F2</b> cobrar sin imprimir · ← → moverse · ↑ ↓ elegir · + otra forma · Esc cancelar</small>
           <button class="btn sec" value="cancel">Cancelar</button>
-          <button class="btn" id="confirmar" type="button">Confirmar cobro</button>
+          <button class="btn sec" id="sinTicket" type="button">F2 · Sin imprimir</button>
+          <button class="btn" id="confirmar" type="button">F1 · Cobrar e imprimir</button>
         </div>
       </form>`;
     document.body.appendChild(dlg);
@@ -611,6 +613,14 @@ export function renderVentas(vista) {
     const campos = () => [...f.querySelectorAll("select, input:not([readonly]), button")].filter((x) => !x.closest("[hidden]") && !x.disabled);
     f.addEventListener("keydown", (e) => {
       const t = e.target;
+      // F1 cierra la venta e imprime el ticket; F2 la cierra sin imprimir.
+      if (e.key === "F1" || e.key === "F2") {
+        e.preventDefault();
+        e.stopPropagation();
+        imprimir = e.key === "F1";
+        f.querySelector("#confirmar").click();
+        return;
+      }
       if (e.key === "Enter" && t.tagName !== "BUTTON") {
         e.preventDefault();
         f.querySelector("#confirmar").click();
@@ -629,7 +639,9 @@ export function renderVentas(vista) {
       n.focus();
       if (n.select && n.tagName === "INPUT") n.select();
     });
-    f.querySelector("#confirmar").addEventListener("click", async () => {
+    f.querySelector("#sinTicket").addEventListener("click", () => { imprimir = false; f.querySelector("#confirmar").click(); });
+    f.querySelector("#confirmar").addEventListener("click", async (ev) => {
+      if (ev.isTrusted) imprimir = true; // clic con el mouse en «Cobrar e imprimir»
       const leidos = leer().filter((p) => p.monto > 0);
       const malPaga = leidos.find((p) => p.metodo === "efectivo" && p.pagaCon && p.pagaCon < p.monto);
       if (malPaga) return (f.querySelector("#errCobro").textContent = `Con ${formatoCOP(malPaga.pagaCon)} no alcanza para ${formatoCOP(malPaga.monto)} en efectivo.`);
@@ -657,7 +669,7 @@ export function renderVentas(vista) {
       try {
         const venta = await procesarVenta(pago, total);
         ultimaVenta = venta;
-        if (conTicket) imprimirVenta(venta);
+        if (imprimir) imprimirVenta(venta);
         if (window.__config?.cajonAuto && pagos.some((p) => p.metodo === "efectivo")) abrirCajon();
         dlg.close();
         tickets.splice(activo, 1);
