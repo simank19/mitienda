@@ -45,7 +45,7 @@ export function renderInventario(vista) {
     }
     escInfo.innerHTML = `<div class="escaner-ficha">
       <strong>${esc(p.descripcion)}</strong>
-      <span>Existencia ${p.existencia ?? 0} · Mínimo ${p.minimo ?? 3} · Precio ${formatoCOP(p.precio)}</span>
+      <span>Existencia ${p.existencia ?? 0} · Mínimo ${p.minimo ?? 3} · Precio ${formatoCOP(p.precio)} · Precio de compra ${formatoCOP(p.costo ?? 0)}</span>
       <button class="btn sec" id="escAgregar">Agregar</button>
       <button class="btn sec" id="escAjustar">Ajustar</button>
     </div>`;
@@ -108,7 +108,7 @@ export function renderInventario(vista) {
           <select id="orden">${ORDENES.map((o) => `<option value="${o.id}">${o.texto}</option>`).join("")}</select>
         </div>
         <div style="overflow:auto;margin-top:10px"><table>
-          <thead><tr><th>Código</th><th>Descripción</th><th class="num">Existencia</th><th class="num">Costo</th><th class="num">Precio</th><th></th><th></th></tr></thead>
+          <thead><tr><th>Código</th><th>Descripción</th><th class="num">Existencia</th><th class="num">Precio</th><th class="num">Precio de compra</th><th></th><th></th></tr></thead>
           <tbody id="tb"></tbody>
         </table></div>
       </div>`;
@@ -120,8 +120,8 @@ export function renderInventario(vista) {
         (!t || (p.codigo || "").toLowerCase().includes(t) || (p.descripcion || "").toLowerCase().includes(t)));
       tb.innerHTML = ordenar(lista, panel.querySelector("#orden").value).map((p) => `<tr>
         <td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
-        <td class="num">${p.existencia ?? 0}</td><td class="num">${formatoCOP(p.costo)}</td>
-        <td class="num">${formatoCOP(p.precio)}</td>
+        <td class="num">${p.existencia ?? 0}</td><td class="num">${formatoCOP(p.precio)}</td>
+        <td class="num">${formatoCOP(p.costo)}</td>
         <td><button class="btn sec" data-id="${p.id}">${boton}</button></td>
         <td><button class="btn peligro" data-borrar="${p.id}">Eliminar</button></td></tr>`).join("")
         || `<tr><td colspan="7">Sin productos</td></tr>`;

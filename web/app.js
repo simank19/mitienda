@@ -252,7 +252,7 @@ function cobrar(msg) {
     medio: metodoPago === "transferencia" ? document.getElementById("medio")?.value || "" : "",
     referencia: metodoPago === "transferencia" ? document.getElementById("referencia")?.value.trim() || "" : "",
     recibido, clienteId: "", clienteNombre: "",
-    origen: "celular", cajaId, dia, fechaTexto: fechaHora(), creado: serverTimestamp(),
+    origen: "celular", cajaId, ticket: numTicket, dia, fechaTexto: fechaHora(), creado: serverTimestamp(),
   });
   for (const i of carrito) {
     const p = productos.find((x) => x.id === i.productoId);
@@ -294,10 +294,36 @@ function ventasDelDia() {
   const pintarV = () => {
     const solo = dlg.querySelector("#soloCaja").checked;
     const lista = ventas.filter((v) => !solo || v.cajaId === cajaId).sort((a, b) => (b.creado?.toMillis?.() || 0) - (a.creado?.toMillis?.() || 0));
-    dlg.querySelector("#listaV").innerHTML = lista.map((v) => `
-      <div class="item" style="align-items:flex-start">
-        <div style="flex:1"><strong>${esc(v.fechaTexto || "")}</strong> · ${formato(v.total)}<br><small style="color:var(--suave)">${(v.items || []).map((it) => `${it.cantidad}× ${esc(it.descripcion)}`).join(", ")} · ${esc(v.metodo || "")}</small></div>
-        ${v.devuelta ? `<small style="color:var(--alerta)">DEVUELTA</small>` : `<button class="btn sec" data-dev="${v.id}" style="padding:8px 10px;font-size:13px">Devolver</button>`}
+    const nombreForma = { efectivo: "Efectivo", transferencia: "Transferencia", tarjeta: "Tarjeta", credito: "Crédito", mixto: "Mixto" };
+    const formasDe = (v) => (v.pagos?.length ? v.pagos : [{ metodo: v.metodo, monto: v.total, medio: v.medio }])
+      .map((p) => ({ forma: nombreForma[p.metodo] || p.metodo || "—", medio: p.medio || "", monto: Number(p.monto) || 0 }));
+    const hora = (v) => v.creado?.toDate ? v.creado.toDate().toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }) : (String(v.fechaTexto || "").split(/,\s*/).pop() || "");
+    // Totales del día por forma de pago (sin las devueltas). En efectivo cuenta lo cobrado, no lo recibido.
+    const tot = {};
+    for (const v of lista) if (!v.devuelta) {
+      const fs = formasDe(v);
+      const sumaF = fs.reduce((s, f) => s + f.monto, 0) || 1;
+      for (const f of fs) tot[f.forma] = (tot[f.forma] || 0) + Math.round(f.monto * (v.total / sumaF));
+    }
+    const totalDia = lista.filter((v) => !v.devuelta).reduce((s, v) => s + (v.total || 0), 0);
+    dlg.querySelector("#listaV").innerHTML = (lista.length ? `
+      <div class="item" style="flex-wrap:wrap;gap:6px 14px;font-size:14px">
+        <div style="width:100%"><b>${lista.filter((v) => !v.devuelta).length} tickets · ${formato(totalDia)}</b></div>
+        ${Object.entries(tot).map(([k, m]) => `<span>${esc(k)}: <b>${formato(m)}</b></span>`).join("")}
+      </div>` : "") + lista.map((v) => `
+      <div class="item" style="display:block;${v.devuelta ? "opacity:.55" : ""}">
+        <div style="display:flex;align-items:center;gap:8px">
+          <b style="flex:1">Ticket ${v.ticket ? esc(String(v.ticket)) : "#" + v.id.slice(0, 6)}</b>
+          <span style="color:var(--suave);font-size:13px">${esc(hora(v))}</span>
+        </div>
+        <div style="border-top:1px dashed var(--borde);border-bottom:1px dashed var(--borde);margin:6px 0;padding:4px 0;font-size:13px">
+          ${(v.items || []).map((it) => `<div style="display:flex;gap:6px"><span style="flex:1">${it.cantidad}× ${esc(it.descripcion)}</span><span>${formato(it.importe ?? it.precio * it.cantidad)}</span></div>`).join("")}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div style="flex:1;font-size:13px;color:var(--suave)">${formasDe(v).map((f) => `${esc(f.forma)}${f.medio ? " (" + esc(f.medio) + ")" : ""}`).join(" + ")}${v.cambio ? ` · cambio ${formato(v.cambio)}` : ""}${v.cajero ? ` · ${esc(v.cajero)}` : v.origen === "celular" ? " · celular" : ""}</div>
+          <b>${formato(v.total)}</b>
+          ${v.devuelta ? `<small style="color:var(--alerta)">DEVUELTA</small>` : `<button class="btn sec" data-dev="${v.id}" style="padding:6px 10px;font-size:13px">Devolver</button>`}
+        </div>
       </div>`).join("") || `<p class="vacio">Sin ventas hoy${solo ? " en este celular" : ""}.</p>`;
     dlg.querySelectorAll("[data-dev]").forEach((b) => b.onclick = async () => {
       try {

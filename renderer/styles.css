@@ -163,3 +163,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 /* Que el atributo hidden gane siempre (label usa display:flex y lo anulaba). */
 [hidden] { display: none !important; }
+
+/* Manejo con teclado: recuadro bien visible en la opción seleccionada. */
+:focus-visible { outline: 3px solid #f59e0b !important; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(245, 158, 11, .25) !important; }
+input:focus, select:focus, textarea:focus { outline: 3px solid #f59e0b !important; outline-offset: 1px; }
+.dropdown button:focus-visible { background: var(--acento); color: #fff; }

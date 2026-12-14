@@ -10,6 +10,8 @@ import { htmlTicket } from "../ticket.js";
 import { abrirMovimientoCaja, abrirHistorial } from "./caja.js";
 import { tomarNumeroTicket } from "../contadores.js";
 let reservaInicialPC = null;
+// Los tickets abiertos viven aquí para no perderlos al ir a otra pantalla (Inventario, Clientes…) y volver.
+let guardado = null;
 
 const MEDIOS_DEFECTO = ["Nequi", "Daviplata", "Bre-B", "Otro"];
 const medios = () => window.__config?.mediosTransferencia?.length ? window.__config.mediosTransferencia : MEDIOS_DEFECTO;
@@ -108,13 +110,14 @@ export function renderVentas(vista) {
   let promos = [];
   let primeraCarga = true;
   // Varios tickets: cada uno con sus artículos, cliente y modo mayoreo. F6 deja uno pendiente.
-  let tickets = [{ nombre: "Ticket 1", items: [], clienteId: "", mayoreo: false, pendiente: false }];
-  let activo = 0;
+  const habiaTickets = !!guardado;
+  let tickets = guardado?.tickets || [{ nombre: "Ticket 1", items: [], clienteId: "", mayoreo: false, pendiente: false }];
+  let activo = Math.min(guardado?.activo ?? 0, tickets.length - 1);
   let seleccion = -1;
-  let numTicket = 1;
+  let numTicket = guardado?.numTicket ?? 1;
   // El número del primer ticket se toma una vez por sesión del programa (no en cada visita a Ventas).
   reservaInicialPC ??= tomarNumeroTicket().catch(() => null);
-  reservaInicialPC.then((n) => { if (n == null) return; numTicket = n; tickets[0].nombre = `Ticket ${n}`; pintar(); });
+  if (!habiaTickets) reservaInicialPC.then((n) => { if (n == null) return; numTicket = n; tickets[0].nombre = `Ticket ${n}`; pintar(); });
   const car = () => tickets[activo].items;
   const ticketActual = () => tickets[activo];
   let ultimaVenta = null;
@@ -170,6 +173,15 @@ export function renderVentas(vista) {
     else if (e.key === "Insert") { e.preventDefault(); productoComun("Varios"); }
     else if (e.ctrlKey && e.key.toLowerCase() === "p") { e.preventDefault(); productoComun(""); }
     else if (e.key === "Delete" && document.activeElement !== codigo) { e.preventDefault(); eliminarSeleccion(); }
+    else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && document.activeElement === codigo && car().length) {
+      // ↑ ↓ en el código eligen el artículo de la lista (luego + / - / Supr actúan sobre él).
+      e.preventDefault();
+      const n = car().length;
+      seleccion = seleccion < 0 ? (e.key === "ArrowUp" ? n - 1 : 0) : (seleccion + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      pintar();
+      tbody.querySelector("tr.seleccionada")?.scrollIntoView({ block: "nearest" });
+    }
+    else if (e.key === "Delete" && document.activeElement === codigo && !codigo.value && seleccion >= 0) { e.preventDefault(); eliminarSeleccion(); }
     else if (e.key === "+" && !document.querySelector("dialog[open]")) { e.preventDefault(); sumarUnidad(1); }
     else if (e.key === "-" && !document.querySelector("dialog[open]") && (document.activeElement !== codigo || !codigo.value)) { e.preventDefault(); sumarUnidad(-1); }
   };
@@ -457,6 +469,7 @@ export function renderVentas(vista) {
   }
 
   function pintar() {
+    guardado = { tickets, activo, numTicket };
     const lista = car();
     tbody.innerHTML = lista.map((i, idx) => {
       const { importe, promo } = infoLinea(i);
@@ -537,7 +550,7 @@ export function renderVentas(vista) {
         </div>
         <p class="alerta" id="errCobro"></p>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
-          <small style="margin-right:auto;align-self:center;opacity:.7"><b>F1</b> cobrar e imprimir · <b>F2</b> cobrar sin imprimir · ← → moverse · ↑ ↓ elegir · + otra forma · Esc cancelar</small>
+          <small style="margin-right:auto;align-self:center;opacity:.7"><b>F1</b> cobrar e imprimir · <b>F2</b> cobrar sin imprimir · <b>F3</b> a crédito · ← → moverse · ↑ ↓ elegir · + otra forma · Esc cancelar</small>
           <button class="btn sec" value="cancel">Cancelar</button>
           <button class="btn sec" id="sinTicket" type="button">F2 · Sin imprimir</button>
           <button class="btn" id="confirmar" type="button">F1 · Cobrar e imprimir</button>
@@ -619,6 +632,19 @@ export function renderVentas(vista) {
         e.stopPropagation();
         imprimir = e.key === "F1";
         f.querySelector("#confirmar").click();
+        return;
+      }
+      // F3: todo a crédito (fiado). Deja una sola línea de crédito y lleva a elegir el cliente.
+      if (e.key === "F3") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!formasHTML().includes('value="credito"')) { f.querySelector("#errCobro").textContent = "El crédito está desactivado en Configuración."; return; }
+        lineas.innerHTML = "";
+        agregarLinea({ metodo: "credito", monto: total });
+        recalcular();
+        const sel = f.querySelector("[name=cliente]");
+        sel.focus();
+        if (!sel.value) f.querySelector("#errCobro").textContent = "Elige el cliente con ↑ ↓ y luego F1 o F2.";
         return;
       }
       if (e.key === "Enter" && t.tagName !== "BUTTON") {
@@ -716,7 +742,7 @@ export function renderVentas(vista) {
       total, ganancia, cambio, impuesto,
       metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, recibido: pago.recibido,
       clienteId: cliente?.id || "", clienteNombre: cliente?.nombre || "",
-      origen: "pc", cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
+      origen: "pc", ticket: Number(String(ticketActual().nombre).replace(/\D/g, "")) || null, cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
     };
     const movimiento = (it, ex) => ({
       productoId: it.productoId, tipo: "venta", cantidad: it.cantidad, sentido: "−",

@@ -208,3 +208,53 @@ sesionLista
     alert("No se pudo conectar con la nube de mitienda: " + err.message
       + "\n\nRevisa la conexión a internet. La primera vez se necesita internet para vincular este equipo.");
   });
+
+// ---- Toda la plataforma con teclado ----
+// Flechas: ← → pasan entre botones del mismo grupo (pestañas, barra de teclas); ↑ ↓ al anterior/siguiente
+// elemento de la pantalla. En campos de texto y listas las flechas siguen funcionando normal.
+// Esc cierra menús abiertos. Alt+M abre «Más», Alt+T abre «Turno».
+const ENFOCABLES = "button:not([disabled]), a[href], input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea, [tabindex]:not([tabindex='-1'])";
+const visible = (el) => !el.closest("[hidden]") && el.offsetParent !== null;
+function enfocables(dentro) { return [...dentro.querySelectorAll(ENFOCABLES)].filter(visible); }
+function moverFoco(lista, actual, paso) {
+  const i = lista.indexOf(actual);
+  if (i < 0 || lista.length < 2) return false;
+  const n = lista[(i + paso + lista.length) % lista.length];
+  n.focus();
+  n.scrollIntoView?.({ block: "nearest" });
+  return true;
+}
+document.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+  const t = document.activeElement;
+  if (e.key === "Escape") {
+    const abierto = [...document.querySelectorAll(".dropdown")].find((d) => !d.hidden);
+    if (abierto) { e.preventDefault(); cerrarDesplegables(); abierto.previousElementSibling?.focus?.(); }
+    return;
+  }
+  if (e.altKey && /^[mt]$/i.test(e.key)) {
+    const id = e.key.toLowerCase() === "m" ? "masMenu" : "turnoMenu";
+    const dd = document.getElementById(id);
+    if (dd) { e.preventDefault(); dd.previousElementSibling?.click?.(); setTimeout(() => enfocables(dd)[0]?.focus(), 0); }
+    return;
+  }
+  if (!/^Arrow(Left|Right|Up|Down)$/.test(e.key)) return;
+  if (!t || t === document.body) {
+    // Nada seleccionado: la flecha pone el foco en el primer elemento de la pantalla.
+    const primero = enfocables(document.querySelector("dialog[open]") || document.getElementById("vista") || document.body)[0];
+    if (primero) { e.preventDefault(); primero.focus(); }
+    return;
+  }
+  const tag = t.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return;
+  if (tag === "INPUT" && !["checkbox", "radio", "button", "submit"].includes(t.type)) return;
+  const raiz = t.closest("dialog[open]") || document.body;
+  const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";
+  const paso = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+  if (horizontal) {
+    // Grupo: el contenedor más cercano que tenga varios botones.
+    let g = t.parentElement;
+    while (g && g !== raiz && enfocables(g).length < 2) g = g.parentElement;
+    if (g && moverFoco(enfocables(g), t, paso)) e.preventDefault();
+  } else if (moverFoco(enfocables(raiz), t, paso)) e.preventDefault();
+});
