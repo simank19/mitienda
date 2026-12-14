@@ -56,8 +56,10 @@ export function iniciarPanel(app) {
   app.innerHTML = `
     <div style="display:flex;gap:6px;margin-bottom:8px">
       <input id="codigoCaja" placeholder="Enlace o código de la caja del PC" />
+      <button class="btn sec" id="escanearQR" title="Escanear el QR de la PC" style="white-space:nowrap">📷 QR</button>
       <button class="btn" id="vincular" style="white-space:nowrap">Vincular caja</button>
     </div>
+    <div id="videoQR" hidden></div>
     <nav class="pv-tabs">${VISTAS.map(([k, t]) => `<button data-k="${k}">${t}</button>`).join("")}</nav>
     <section id="pv"></section>`;
   app.querySelector(".pv-tabs").addEventListener("click", (e) => {
@@ -65,11 +67,45 @@ export function iniciarPanel(app) {
     if (b) mostrar(app, b.dataset.k);
   });
   // Vincula la caja: pegas el enlace del QR (o su código) y la app pasa al modo caja.
-  app.querySelector("#vincular").onclick = () => {
-    const texto = app.querySelector("#codigoCaja").value.trim();
-    const id = (texto.match(/caja=([A-Za-z0-9_-]+)/) || [, texto])[1];
+  const vincularCon = (texto) => {
+    const id = (String(texto).match(/caja=([A-Za-z0-9_-]+)/) || [, String(texto).trim()])[1];
     if (!/^[A-Za-z0-9_-]{6,}$/.test(id || "")) return alert("Ese enlace o código no es válido.");
     location.href = `${location.pathname}?caja=${encodeURIComponent(id)}`;
+  };
+  app.querySelector("#vincular").onclick = () => vincularCon(app.querySelector("#codigoCaja").value);
+  // Escanea el QR que muestra la PC con la cámara del celular y vincula la caja.
+  app.querySelector("#escanearQR").onclick = async () => {
+    const cont = app.querySelector("#videoQR");
+    if (!navigator.mediaDevices?.getUserMedia) return alert("Este equipo no tiene cámara disponible. Pega el enlace.");
+    cont.hidden = false;
+    cont.innerHTML = `<video playsinline muted style="width:100%;border-radius:10px"></video>
+      <p style="color:var(--suave);font-size:13px;margin:6px 0">Apunta la cámara al QR de la PC.</p>
+      <button class="btn sec" id="cerrarQR">Cerrar cámara</button>`;
+    const video = cont.querySelector("video");
+    let stream;
+    let controles = null;
+    const cerrar = () => {
+      controles?.stop();
+      stream?.getTracks().forEach((t) => t.stop());
+      cont.hidden = true;
+      cont.innerHTML = "";
+    };
+    cont.querySelector("#cerrarQR").onclick = cerrar;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      video.srcObject = stream;
+      await video.play();
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      controles = await new BrowserMultiFormatReader().decodeFromVideoElement(video, (r) => {
+        if (!r) return;
+        const texto = r.getText();
+        cerrar();
+        vincularCon(texto);
+      });
+    } catch (err) {
+      cerrar();
+      alert("No se pudo usar la cámara. Revisa el permiso de cámara del navegador.");
+    }
   };
   mostrar(app, "inv");
 }
