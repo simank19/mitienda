@@ -170,7 +170,29 @@ export function renderVentas(vista) {
     else if (e.key === "Insert") { e.preventDefault(); productoComun("Varios"); }
     else if (e.ctrlKey && e.key.toLowerCase() === "p") { e.preventDefault(); productoComun(""); }
     else if (e.key === "Delete" && document.activeElement !== codigo) { e.preventDefault(); eliminarSeleccion(); }
+    else if (e.key === "+" && !document.querySelector("dialog[open]")) { e.preventDefault(); sumarUnidad(1); }
+    else if (e.key === "-" && !document.querySelector("dialog[open]") && (document.activeElement !== codigo || !codigo.value)) { e.preventDefault(); sumarUnidad(-1); }
   };
+
+  // Tecla + (o -): suma o resta una unidad al artículo seleccionado, o al último escaneado.
+  function sumarUnidad(d) {
+    const lista = car();
+    if (!lista.length) return;
+    const i = seleccion >= 0 && lista[seleccion] ? seleccion : lista.length - 1;
+    const item = lista[i];
+    const nueva = item.cantidad + d;
+    if (nueva < 1) return;
+    if (d > 0 && !item.comun) {
+      const p = productos.find((x) => x.id === item.productoId);
+      const hay = p ? (p.existencia || 0) : item.existencia;
+      if (nueva > hay) { msg.textContent = `Existencia insuficiente de ${item.descripcion} (hay ${hay}).`; return; }
+    }
+    item.cantidad = nueva;
+    seleccion = i;
+    msg.textContent = "";
+    pintar();
+    codigo.focus();
+  }
   document.addEventListener("keydown", onKey);
 
   codigo.addEventListener("keydown", (e) => {
@@ -343,6 +365,7 @@ export function renderVentas(vista) {
       const precio = Math.round(Number(f("precio").value) || 0);
       const cantidad = Math.max(1, Math.round(Number(f("cant").value) || 1));
       if (precio <= 0) { dlg.querySelector("#err").textContent = "Escribe el precio."; f("precio").focus(); return; }
+      seleccion = car().length;
       car().push({ productoId: "", comun: true, codigo: "", descripcion, departamento: "Sin Departamento", precio, costo: 0, existencia: 1e9, cantidad });
       dlg.close(); pintar(); codigo.focus();
     };
@@ -428,6 +451,7 @@ export function renderVentas(vista) {
     }
     codigo.value = "";
     cant.value = 1;
+    seleccion = car().findIndex((i) => i.productoId === p.id);
     pintar();
     codigo.focus();
   }
@@ -512,6 +536,7 @@ export function renderVentas(vista) {
         </div>
         <p class="alerta" id="errCobro"></p>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+          <small style="margin-right:auto;align-self:center;opacity:.7">← → moverse · ↑ ↓ elegir · + otra forma · Enter cobrar · Esc cancelar</small>
           <button class="btn sec" value="cancel">Cancelar</button>
           <button class="btn" id="confirmar" type="button">Confirmar cobro</button>
         </div>
@@ -526,6 +551,8 @@ export function renderVentas(vista) {
         <label>Monto (COP)<input class="monto" type="number" min="0" step="1" value="${linea.monto}" /></label>
         <label class="solo-transf">Medio<select class="medio">${medios().map((m) => `<option>${m}</option>`).join("")}</select></label>
         <label class="solo-transf">Referencia<input class="ref" value="${esc(linea.referencia || "")}" /></label>
+        <label class="solo-efec">Paga con<input class="pagaCon" type="number" min="0" step="1" placeholder="Exacto" /></label>
+        <label class="solo-efec">Devolver<input class="devuelve" readonly tabindex="-1" value="$0" style="font-weight:700" /></label>
         <button type="button" class="btn peligro quitar">×</button>
       </div>`;
 
@@ -537,11 +564,13 @@ export function renderVentas(vista) {
       if (linea.medio) el.querySelector(".medio").value = linea.medio;
       lineas.appendChild(el);
       const ajustar = () => {
-        const esTransf = el.querySelector(".m").value === "transferencia";
-        el.querySelectorAll(".solo-transf").forEach((x) => (x.hidden = !esTransf));
+        const m = el.querySelector(".m").value;
+        el.querySelectorAll(".solo-transf").forEach((x) => (x.hidden = m !== "transferencia"));
+        el.querySelectorAll(".solo-efec").forEach((x) => (x.hidden = m !== "efectivo"));
       };
       el.querySelector(".m").addEventListener("change", () => { ajustar(); recalcular(); });
       el.querySelector(".monto").addEventListener("input", recalcular);
+      el.querySelector(".pagaCon").addEventListener("input", recalcular);
       el.querySelector(".quitar").addEventListener("click", () => { el.remove(); recalcular(); });
       ajustar();
     };
@@ -551,13 +580,21 @@ export function renderVentas(vista) {
       monto: Math.max(0, Math.round(Number(el.querySelector(".monto").value) || 0)),
       medio: el.querySelector(".m").value === "transferencia" ? el.querySelector(".medio").value : "",
       referencia: el.querySelector(".m").value === "transferencia" ? el.querySelector(".ref").value.trim() : "",
+      pagaCon: el.querySelector(".m").value === "efectivo" ? Math.round(Number(el.querySelector(".pagaCon").value) || 0) : 0,
+      el,
     }));
+    // Efectivo: lo que entrega el cliente (si no escribe nada, paga exacto).
+    const recibidoDe = (p) => (p.metodo === "efectivo" ? Math.max(p.monto, p.pagaCon || 0) : p.monto);
 
     const recalcular = () => {
       const pagos = leer();
       const pagado = pagos.reduce((s, p) => s + p.monto, 0);
       const efectivo = pagos.filter((p) => p.metodo === "efectivo").reduce((s, p) => s + p.monto, 0);
-      const diferencia = pagado - total;
+      for (const p of pagos) if (p.metodo === "efectivo") {
+        p.el.querySelector(".devuelve").value = formatoCOP(Math.max(0, recibidoDe(p) - p.monto));
+      }
+      const extra = pagos.reduce((s, p) => s + (recibidoDe(p) - p.monto), 0);
+      const diferencia = pagado - total + extra;
       f.querySelector("#pagado").textContent = formatoCOP(pagado);
       f.querySelector("#faltaCambioTxt").textContent = diferencia < 0 ? "Falta" : "Cambio";
       f.querySelector("#faltaCambio").textContent = formatoCOP(Math.abs(diferencia));
@@ -569,14 +606,34 @@ export function renderVentas(vista) {
       agregarLinea({ metodo: "efectivo", monto: Math.max(0, total - pagado) });
       recalcular();
     });
+    // Todo con teclado: ← → (y ↑ ↓ fuera de las listas) pasan de campo en campo; ↑ ↓ en una lista cambian la opción;
+    // Enter cobra; Esc cancela; + agrega otra forma de pago.
+    const campos = () => [...f.querySelectorAll("select, input:not([readonly]), button")].filter((x) => !x.closest("[hidden]") && !x.disabled);
     f.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && e.target.tagName !== "BUTTON") {
+      const t = e.target;
+      if (e.key === "Enter" && t.tagName !== "BUTTON") {
         e.preventDefault();
         f.querySelector("#confirmar").click();
+        return;
       }
+      if (e.key === "+") { e.preventDefault(); f.querySelector("#addPago").click(); return; }
+      const esLista = t.tagName === "SELECT";
+      const sig = e.key === "ArrowRight" || (e.key === "ArrowDown" && !esLista);
+      const ant = e.key === "ArrowLeft" || (e.key === "ArrowUp" && !esLista);
+      if (!sig && !ant) return;
+      const l = campos();
+      const i = l.indexOf(t);
+      if (i < 0) return;
+      e.preventDefault();
+      const n = l[(i + (sig ? 1 : -1) + l.length) % l.length];
+      n.focus();
+      if (n.select && n.tagName === "INPUT") n.select();
     });
     f.querySelector("#confirmar").addEventListener("click", async () => {
-      const pagos = leer().filter((p) => p.monto > 0);
+      const leidos = leer().filter((p) => p.monto > 0);
+      const malPaga = leidos.find((p) => p.metodo === "efectivo" && p.pagaCon && p.pagaCon < p.monto);
+      if (malPaga) return (f.querySelector("#errCobro").textContent = `Con ${formatoCOP(malPaga.pagaCon)} no alcanza para ${formatoCOP(malPaga.monto)} en efectivo.`);
+      const pagos = leidos.map(({ el, pagaCon, ...p }) => ({ ...p, monto: recibidoDe({ ...p, pagaCon }) }));
       const pagado = pagos.reduce((s, p) => s + p.monto, 0);
       const efectivo = pagos.filter((p) => p.metodo === "efectivo").reduce((s, p) => s + p.monto, 0);
       const credito = pagos.filter((p) => p.metodo === "credito").reduce((s, p) => s + p.monto, 0);
@@ -618,6 +675,8 @@ export function renderVentas(vista) {
     dlg.showModal();
     agregarLinea({ metodo: "efectivo", monto: total });
     recalcular();
+    // Arranca en «Paga con» para escribir con cuánto paga el cliente y ver de una vez cuánto devolver.
+    lineas.querySelector(".pagaCon")?.focus();
   }
 
   // Transacción: valida existencias, descuenta inventario, guarda la venta, sus movimientos

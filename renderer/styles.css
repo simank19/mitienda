@@ -160,3 +160,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .btn:hover { filter: brightness(1.08); }
 .btn:active { transform: scale(.98); }
 .btn.sec:hover { border-color: var(--acento); }
+
+/* Que el atributo hidden gane siempre (label usa display:flex y lo anulaba). */
+[hidden] { display: none !important; }
