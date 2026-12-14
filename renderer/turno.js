@@ -1,4 +1,4 @@
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { collection, doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "./firebase.js";
 import { fechaHoraTexto, hoyISO } from "./util.js";
 
@@ -29,14 +29,16 @@ export function pedirEfectivoInicial(cajero) {
         dlg.querySelector("#errTurno").textContent = "Escribe un valor válido.";
         return;
       }
-      const ref = await addDoc(collection(db, "turnos"), {
+      // Sin await: sin internet la escritura queda en cola local y se sube al volver la conexión.
+      const ref = doc(collection(db, "turnos"));
+      setDoc(ref, {
         cajero: cajero?.nombre || "",
         dia: hoyISO(),
         efectivoInicial: monto,
         inicioTexto: fechaHoraTexto(),
         inicio: serverTimestamp(),
         origen: "pc",
-      });
+      }).catch(() => {});
       window.__turno = { id: ref.id, efectivoInicial: monto, inicio: new Date() };
       dlg.close();
       dlg.remove();

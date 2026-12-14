@@ -28,9 +28,10 @@ export function abrirMovimientoCaja(tipo) {
     const monto = Math.round(Number(dlg.querySelector("[name=monto]").value) || 0);
     const concepto = dlg.querySelector("[name=concepto]").value.trim();
     if (monto <= 0 || !concepto) { dlg.querySelector("#err").textContent = "Escribe el monto y el concepto."; return; }
-    await addDoc(collection(db, "caja_movimientos"), {
+    // Sin await: funciona sin internet (queda en cola y se sube al volver la conexión).
+    addDoc(collection(db, "caja_movimientos"), {
       tipo, monto, concepto, cajero: window.__cajero?.nombre || "", dia: hoyISO(), fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
-    });
+    }).catch(() => {});
     dlg.close();
   });
   dlg.addEventListener("close", () => dlg.remove());

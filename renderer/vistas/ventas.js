@@ -1,5 +1,5 @@
 import {
-  collection, doc, onSnapshot, query, where, runTransaction, serverTimestamp, setDoc,
+  collection, doc, onSnapshot, query, where, runTransaction, serverTimestamp, setDoc, writeBatch, increment,
 } from "firebase/firestore";
 import QRCode from "qrcode";
 import { db, WEB_URL } from "../firebase.js";
@@ -706,7 +706,49 @@ export function renderVentas(vista) {
     const cliente = pago.clienteId ? clientes.find((c) => c.id === pago.clienteId) : null;
     let ventaId = "";
 
-    await runTransaction(db, async (tx) => {
+    const ventaRef = doc(collection(db, "ventas"));
+    ventaId = ventaRef.id;
+    const datosVenta = {
+      items: items.map((i) => ({
+        productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, departamento: i.departamento || "Sin Departamento",
+        precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: i.importe, promocion: i.promocion || "",
+      })),
+      total, ganancia, cambio, impuesto,
+      metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, recibido: pago.recibido,
+      clienteId: cliente?.id || "", clienteNombre: cliente?.nombre || "",
+      origen: "pc", cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
+    };
+    const movimiento = (it, ex) => ({
+      productoId: it.productoId, tipo: "venta", cantidad: it.cantidad, sentido: "−",
+      existenciaAnterior: ex, existenciaResultante: ex - it.cantidad,
+      precioVenta: it.precio, costoPromedio: it.costo,
+      motivo: `Venta #${ventaId.slice(0, 6)}`, dia, fecha: serverTimestamp(), fechaTexto: fechaHoraTexto(),
+    });
+
+    // Sin internet: las transacciones de Firestore no funcionan, así que se valida con la copia local
+    // y se guarda en lote con incrementos; Firestore lo sube solo cuando vuelve la conexión.
+    const sinInternet = async () => {
+      for (const it of items) {
+        if (!it.productoId) continue;
+        const p = productos.find((x) => x.id === it.productoId);
+        if (!p) throw new Error(`${it.descripcion} ya no existe.`);
+        const pedidas = items.filter((x) => x.productoId === it.productoId).reduce((s, x) => s + x.cantidad, 0);
+        if ((p.existencia || 0) < pedidas) throw new Error(`Existencia insuficiente de ${it.descripcion} (hay ${p.existencia || 0}).`);
+      }
+      const b = writeBatch(db);
+      b.set(ventaRef, { ...datosVenta, sinConexion: true });
+      if (cliente && pago.credito > 0) b.update(doc(db, "clientes", cliente.id), { saldo: increment(pago.credito) });
+      for (const it of items) {
+        if (!it.productoId) continue;
+        const p = productos.find((x) => x.id === it.productoId);
+        b.update(doc(db, "productos", it.productoId), { existencia: increment(-it.cantidad) });
+        b.set(doc(collection(db, "movimientos")), movimiento(it, p.existencia || 0));
+      }
+      // commit() sin internet no termina hasta sincronizar: no se espera, queda en cola local.
+      b.commit().catch((e) => toastMsg("No se pudo sincronizar una venta: " + (e?.message || e)));
+    };
+
+    const enLinea = () => runTransaction(db, async (tx) => {
       const leidos = [];
       for (const it of items) {
         if (!it.productoId) continue; // producto común / varios: no está en el inventario
@@ -724,32 +766,25 @@ export function renderVentas(vista) {
         const snapC = await tx.get(clienteRef);
         saldoAnt = snapC.data()?.saldo || 0;
       }
-
-      const ventaRef = doc(collection(db, "ventas"));
-      ventaId = ventaRef.id;
-      tx.set(ventaRef, {
-        items: items.map((i) => ({
-          productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, departamento: i.departamento || "Sin Departamento",
-          precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: i.importe, promocion: i.promocion || "",
-        })),
-        total, ganancia, cambio, impuesto,
-        metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, recibido: pago.recibido,
-        clienteId: cliente?.id || "", clienteNombre: cliente?.nombre || "",
-        origen: "pc", cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
-      });
-
+      tx.set(ventaRef, datosVenta);
       if (clienteRef && pago.credito > 0) tx.update(clienteRef, { saldo: saldoAnt + pago.credito });
-
       for (const { ref, ex, it } of leidos) {
         tx.update(ref, { existencia: ex - it.cantidad });
-        tx.set(doc(collection(db, "movimientos")), {
-          productoId: it.productoId, tipo: "venta", cantidad: it.cantidad, sentido: "−",
-          existenciaAnterior: ex, existenciaResultante: ex - it.cantidad,
-          precioVenta: it.precio, costoPromedio: it.costo,
-          motivo: `Venta #${ventaId.slice(0, 6)}`, dia, fecha: serverTimestamp(), fechaTexto: fechaHoraTexto(),
-        });
+        tx.set(doc(collection(db, "movimientos")), movimiento(it, ex));
       }
     });
+
+    if (!navigator.onLine) {
+      await sinInternet();
+    } else {
+      // Si la red se cae a mitad y la transacción falla por conexión, se guarda igual sin internet.
+      try {
+        await enLinea();
+      } catch (e) {
+        if (e?.code === "unavailable" || e?.code === "deadline-exceeded" || !navigator.onLine) await sinInternet();
+        else throw e;
+      }
+    }
 
     const venta = { id: ventaId, total, cambio, recibido: pago.recibido, metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, dia, items, impuesto, cajero: window.__cajero?.nombre || "", fechaTexto: fechaHoraTexto() };
     // Respaldo local en la PC (Documentos\mitienda-respaldos\AAAA-MM-DD).
