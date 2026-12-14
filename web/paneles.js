@@ -109,22 +109,48 @@ function vistaInventario(cont) {
   escuchar(collection(db, "productos"), (lista) => { productos = lista; pintar(); });
 }
 
-// ---- Ventas de hoy ----
+// ---- Ventas de hoy y días anteriores (desde el 1 de diciembre de 2026) ----
+const VENTAS_DESDE_CEL = "2026-12-01";
 function vistaVentas(cont) {
-  cont.innerHTML = `<div class="pv-tarjetas" id="res"></div><div id="lista"></div>`;
-  escuchar(query(collection(db, "ventas"), where("dia", "==", hoyISO())), (lista) => {
-    const ordenadas = lista.sort((a, b) => ms(b.creado) - ms(a.creado));
-    const validas = ordenadas.filter((v) => !v.devuelta);
-    const total = validas.reduce((s, v) => s + (v.total || 0), 0);
-    const ganancia = validas.reduce((s, v) => s + (v.ganancia || 0), 0);
-    cont.querySelector("#res").innerHTML = tarjeta("Ventas", validas.length) + tarjeta("Total", formato(total))
-      + tarjeta("Ganancia", formato(ganancia)) + tarjeta("Devueltas", ordenadas.length - validas.length);
-    cont.querySelector("#lista").innerHTML = ordenadas.map((v) => `
-      <div class="pv-fila ${v.devuelta ? "pv-bajo" : ""}">
-        <span><strong>${hora(v.creado)}</strong> · ${esc(v.cajero || "")}<br><small>${(v.items || []).length} artículos · ${esc(v.origen || "")}</small></span>
-        <span style="text-align:right">${formato(v.total)}<br><small>${v.devuelta ? "DEVUELTA" : ""}</small></span>
-      </div>`).join("") || `<p class="vacio">Sin ventas hoy.</p>`;
+  let dia = hoyISO();
+  let desuscribir = null;
+  const diaAnterior = (iso) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); };
+  cont.innerHTML = `
+    <div style="display:flex;gap:6px;margin-bottom:10px">
+      <button class="btn sec" id="vAyer" style="flex:0 0 auto">‹ Ayer</button>
+      <input type="date" id="vFecha" min="${VENTAS_DESDE_CEL}" max="${hoyISO()}" style="flex:1" />
+      <button class="btn sec" id="vHoy" style="flex:0 0 auto">Hoy</button>
+    </div>
+    <div class="pv-tarjetas" id="res"></div><div id="lista"></div>`;
+  const fecha = cont.querySelector("#vFecha");
+  const cargarDia = () => {
+    desuscribir?.();
+    fecha.value = dia;
+    cont.querySelector("#vAyer").disabled = dia <= VENTAS_DESDE_CEL;
+    desuscribir = onSnapshot(query(collection(db, "ventas"), where("dia", "==", dia)), (s) => {
+      const lista = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const ordenadas = lista.sort((a, b) => ms(b.creado) - ms(a.creado));
+      const validas = ordenadas.filter((v) => !v.devuelta);
+      const total = validas.reduce((t, v) => t + (v.total || 0), 0);
+      const ganancia = validas.reduce((t, v) => t + (v.ganancia || 0), 0);
+      cont.querySelector("#res").innerHTML = tarjeta("Ventas", validas.length) + tarjeta("Total", formato(total))
+        + tarjeta("Ganancia", formato(ganancia)) + tarjeta("Devueltas", ordenadas.length - validas.length);
+      cont.querySelector("#lista").innerHTML = ordenadas.map((v) => `
+        <div class="pv-fila ${v.devuelta ? "pv-bajo" : ""}">
+          <span><strong>${hora(v.creado)}</strong> · ${esc(v.cajero || "")}<br><small>${(v.items || []).length} artículos · ${esc(v.origen || "")}</small></span>
+          <span style="text-align:right">${formato(v.total)}<br><small>${v.devuelta ? "DEVUELTA" : ""}</small></span>
+        </div>`).join("") || `<p class="vacio">Sin ventas ese día.</p>`;
+    });
+  };
+  cont.querySelector("#vAyer").addEventListener("click", () => { dia = diaAnterior(dia); cargarDia(); });
+  cont.querySelector("#vHoy").addEventListener("click", () => { dia = hoyISO(); cargarDia(); });
+  fecha.addEventListener("change", () => {
+    if (!fecha.value) return;
+    dia = fecha.value < VENTAS_DESDE_CEL ? VENTAS_DESDE_CEL : fecha.value > hoyISO() ? hoyISO() : fecha.value;
+    cargarDia();
   });
+  suscripciones.push(() => desuscribir?.());
+  cargarDia();
 }
 
 // ---- Cierre del día (solo para ver) ----
