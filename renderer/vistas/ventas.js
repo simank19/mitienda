@@ -807,7 +807,8 @@ export function renderVentas(vista) {
       try {
         await enLinea();
       } catch (e) {
-        if (e?.code === "unavailable" || e?.code === "deadline-exceeded" || !navigator.onLine) await sinInternet();
+        // También si se acabó la cuota diaria de lecturas de Firebase: se guarda con la copia local.
+        if (["unavailable", "deadline-exceeded", "resource-exhausted"].includes(e?.code) || !navigator.onLine) await sinInternet();
         else throw e;
       }
     }

@@ -48,7 +48,10 @@ const VISTAS = [
 const suscripciones = [];
 const escuchar = (ref, cb) => suscripciones.push(onSnapshot(ref, (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() })))));
 
+let escuchaFija = null;
 export function iniciarPanel(app) {
+  // Una sola escucha permanente de productos: las pestañas la comparten y no se vuelven a cobrar todas las lecturas.
+  escuchaFija ??= onSnapshot(collection(db, "productos"), () => {}, () => {});
   if (!document.getElementById("pvEstilos")) {
     const st = document.createElement("style");
     st.id = "pvEstilos";

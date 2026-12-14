@@ -1,4 +1,4 @@
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocs, getDocsFromCache } from "firebase/firestore";
 import { db } from "./firebase.js";
 import { hoyISO } from "./util.js";
 
@@ -15,7 +15,9 @@ export async function respaldoCompleto(progreso = () => {}) {
   for (let i = 0; i < COLECCIONES.length; i++) {
     const nombre = COLECCIONES[i];
     progreso(i / total, `Copiando ${nombre}…`);
-    const snap = await getDocs(collection(db, nombre));
+    // Desde la copia local de la PC: no gasta lecturas de la nube (cada venta además ya tiene su respaldo propio).
+    const snap = await getDocsFromCache(collection(db, nombre)).catch(() => null);
+    if (!snap) { datos[nombre] = []; continue; }
     datos[nombre] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   }
   progreso(COLECCIONES.length / total, "Guardando archivo…");

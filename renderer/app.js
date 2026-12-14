@@ -11,7 +11,8 @@ import { renderReportes } from "./vistas/reportes.js";
 import { pedirLogin } from "./login.js";
 import { iniciarConfig, respaldoDiarioSiCorresponde } from "./config.js";
 import { pedirEfectivoInicial } from "./turno.js";
-import { sesionLista } from "./firebase.js";
+import { sesionLista, db } from "./firebase.js";
+import { collection, onSnapshot } from "firebase/firestore";
 import { respaldoAntesDeSalir } from "./respaldo.js";
 
 // Teclas como en el punto de venta de referencia: F1 a F4 para las pantallas principales;
@@ -201,6 +202,9 @@ setInterval(actualizarFecha, 30000);
 // luego la configuración y el inicio de sesión del cajero; al final abre Ventas.
 sesionLista
   .then(() => {
+    // Ahorro de lecturas: estas colecciones quedan escuchando todo el tiempo. Las pantallas que las abren
+    // comparten esta misma escucha y Firestore no vuelve a cobrar todos los productos cada vez que se cambia de pestaña.
+    for (const c of ["productos", "clientes", "promociones"]) onSnapshot(collection(db, c), () => {}, () => {});
     iniciarConfig();
     iniciarSesion();
   })

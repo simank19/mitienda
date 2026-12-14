@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, onSnapshot } from "firebase/firestore";
+import { collection, doc, getDocs, getDocsFromCache, onSnapshot } from "firebase/firestore";
 import { db } from "./firebase.js";
 import { hoyISO } from "./util.js";
 
@@ -23,7 +23,7 @@ export async function respaldoDiarioSiCorresponde() {
   if (!window.__config?.respaldoAutoDiario) return;
   const hoy = hoyISO();
   if (localStorage.getItem("respaldoDiario") === hoy) return;
-  const snap = await getDocs(collection(db, "productos"));
+  const snap = await getDocsFromCache(collection(db, "productos")).catch(() => getDocs(collection(db, "productos")));
   await window.mitienda?.guardarRespaldo?.(`inventario-${hoy}.json`, {
     fecha: hoy,
     productos: snap.docs.map((d) => ({ id: d.id, ...d.data() })),

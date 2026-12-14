@@ -76,8 +76,10 @@ export function renderProductos(vista) {
   let productos = [];
   let editandoId = null;
 
-  const unsub = onSnapshot(query(collection(db, "productos"), orderBy("descripcion")), (snap) => {
-    productos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  // Misma consulta que la escucha general (sin orderBy) para no volver a leer todos los productos; se ordena aquí.
+  const unsub = onSnapshot(collection(db, "productos"), (snap) => {
+    productos = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => String(a.descripcion || "").localeCompare(String(b.descripcion || ""), "es"));
     pintar();
   });
   window.__unsubVista?.();
