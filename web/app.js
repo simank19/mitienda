@@ -36,6 +36,12 @@ let promos = [];
 let carrito = []; // {productoId, codigo, descripcion, precio, costo, existencia, cantidad}
 let numTicket = 1; // número del ticket que se está cobrando en este celular
 let stopScan = null;
+// Forma de pago elegida: se guarda aparte para que no vuelva a «Efectivo» cada vez que se escanea o cambia el inventario.
+const pago = { metodo: "efectivo", medio: "", referencia: "", recibido: "" };
+let config = {};
+const FORMAS_CEL = [["efectivo", "💵 Efectivo"], ["transferencia", "📲 Transferencia"], ["tarjeta", "💳 Tarjeta"]];
+const formasCel = () => FORMAS_CEL.filter(([k]) => config.formasPago?.[k] !== false);
+const mediosCel = () => (config.mediosTransferencia?.length ? config.mediosTransferencia : ["Nequi", "Daviplata", "Bre-B", "Otro"]);
 
 // Importe de una línea con la promoción vigente hoy (si la hay).
 function infoLinea(i) {
@@ -76,6 +82,7 @@ async function iniciar() {
     productos = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.activo !== false);
     pintar();
   });
+  onSnapshot(doc(db, "config", "tienda"), (snap) => { config = snap.data() || {}; pintar(); }, () => {});
   onSnapshot(collection(db, "promociones"), (snap) => {
     promos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     pintar();
@@ -108,11 +115,7 @@ function pintar() {
     </div>
     <div class="cobro">
       <div class="total">${formato(total)}</div>
-      <select id="metodo">
-        <option value="efectivo">Efectivo</option>
-        <option value="transferencia">Transferencia</option>
-        <option value="tarjeta">Tarjeta</option>
-      </select>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${formasCel().map(([k, t]) => `<button type="button" class="btn ${pago.metodo === k ? "" : "sec"}" data-forma="${k}" style="flex:1;padding:10px 6px;font-size:14px">${t}</button>`).join("")}</div>
       <div id="extra"></div>
       <button id="cobrar" class="btn grande" ${carrito.length ? "" : "disabled"}>Cobrar</button>
       <button id="vaciar" class="btn sec">Cancelar venta</button>
@@ -121,18 +124,33 @@ function pintar() {
 
   const codigo = document.getElementById("codigo");
   const msg = document.getElementById("msg");
-  const metodo = document.getElementById("metodo");
   const extra = document.getElementById("extra");
+  if (!formasCel().some(([k]) => k === pago.metodo)) pago.metodo = formasCel()[0]?.[0] || "efectivo";
 
   const pintarExtra = () => {
-    if (metodo.value === "efectivo") {
-      extra.innerHTML = `<input id="recibido" type="number" min="0" step="1" placeholder="Recibido (COP)" />`;
-    } else if (metodo.value === "transferencia") {
-      extra.innerHTML = `<select id="medio"><option>Nequi</option><option>Daviplata</option><option>Bre-B</option><option>Otro</option></select>
-        <input id="referencia" placeholder="Referencia (opcional)" />`;
+    if (pago.metodo === "efectivo") {
+      extra.innerHTML = `<input id="recibido" type="number" min="0" step="1" inputmode="numeric" placeholder="Paga con (vacío = exacto)" value="${esc(pago.recibido)}" />
+        <div id="devolver" style="font-size:16px"></div>`;
+      const r = extra.querySelector("#recibido");
+      const dev = () => {
+        pago.recibido = r.value;
+        const rec = Number(r.value) || 0;
+        extra.querySelector("#devolver").innerHTML = rec ? (rec >= total ? `Devolver: <b>${formato(rec - total)}</b>` : `<span style="color:var(--alerta)">Faltan ${formato(total - rec)}</span>`) : "";
+      };
+      r.oninput = dev; dev();
+    } else if (pago.metodo === "transferencia") {
+      if (!mediosCel().includes(pago.medio)) pago.medio = mediosCel()[0];
+      extra.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap">${mediosCel().map((m) => `<button type="button" class="btn ${pago.medio === m ? "" : "sec"}" data-medio="${esc(m)}" style="flex:1;padding:8px 6px;font-size:13px">${esc(m)}</button>`).join("")}</div>
+        <input id="referencia" placeholder="Referencia (opcional)" value="${esc(pago.referencia)}" />`;
+      extra.querySelectorAll("[data-medio]").forEach((b) => b.onclick = () => { pago.medio = b.dataset.medio; pintarExtra(); });
+      extra.querySelector("#referencia").oninput = (e) => { pago.referencia = e.target.value; };
     } else extra.innerHTML = "";
   };
-  metodo.addEventListener("change", pintarExtra);
+  document.querySelectorAll("[data-forma]").forEach((b) => b.onclick = () => {
+    pago.metodo = b.dataset.forma;
+    document.querySelectorAll("[data-forma]").forEach((x) => x.classList.toggle("sec", x !== b));
+    pintarExtra();
+  });
   pintarExtra();
 
   const agregar = (texto) => {
@@ -236,8 +254,8 @@ async function escanear(onCodigo) {
 function cobrar(msg) {
   msg.textContent = "";
   const total = carrito.reduce((s, i) => s + infoLinea(i).importe, 0);
-  const metodoPago = document.getElementById("metodo").value;
-  const recibido = metodoPago === "efectivo" ? Number(document.getElementById("recibido")?.value) || 0 : total;
+  const metodoPago = pago.metodo;
+  const recibido = metodoPago === "efectivo" ? (Number(pago.recibido) || total) : total;
   if (metodoPago === "efectivo" && recibido < total) {
     msg.textContent = "El efectivo recibido no alcanza para el total.";
     return;
@@ -261,8 +279,8 @@ function cobrar(msg) {
       return { productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: li.importe, promocion: li.promo ? reglaPromo(li.promo, formato) : "" };
     }),
     total, ganancia, cambio, metodo: metodoPago,
-    medio: metodoPago === "transferencia" ? document.getElementById("medio")?.value || "" : "",
-    referencia: metodoPago === "transferencia" ? document.getElementById("referencia")?.value.trim() || "" : "",
+    medio: metodoPago === "transferencia" ? pago.medio || "" : "",
+    referencia: metodoPago === "transferencia" ? pago.referencia.trim() : "",
     recibido, clienteId: "", clienteNombre: "",
     origen: "celular", cajaId, ticket: numTicket, dia, fechaTexto: fechaHora(), creado: serverTimestamp(),
   });
@@ -281,6 +299,7 @@ function cobrar(msg) {
   // El siguiente ticket toma el siguiente número compartido (sin esperar para no trabar el cobro sin internet).
   tomarNumeroTicket().then((n) => { numTicket = n; pintar(); }).catch(() => { numTicket = ticketCobrado + 1; pintar(); });
   carrito = [];
+  Object.assign(pago, { metodo: "efectivo", recibido: "", referencia: "" });
   pintar();
   const aviso = document.createElement("p");
   aviso.className = "ok";
