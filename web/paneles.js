@@ -132,7 +132,7 @@ function vistaCierre(cont) {
   cont.innerHTML = `<div class="pv-tarjetas" id="res"></div><div id="pagos"></div>`;
   const hoy = hoyISO();
   let ventasHoy = [];
-  let cortesHoy = [];
+  let turnosHoy = [];
   const pintarCierre = () => {
     const validas = ventasHoy.filter((v) => !v.devuelta);
     const devueltas = ventasHoy.filter((v) => v.devuelta);
@@ -140,8 +140,8 @@ function vistaCierre(cont) {
     const ganancia = validas.reduce((s, v) => s + (v.ganancia || 0), 0);
     const pagado = (m) => validas.reduce((s, v) => s + ((v.pagos || []).filter((p) => p.metodo === m).reduce((t, p) => t + (p.monto || 0), 0)), 0);
     const efectivo = pagado("efectivo");
-    const cajaInicial = cortesHoy.filter((c) => c.modo === "cajero").reduce((s, c) => s + (c.fondoInicial || 0), 0);
-    const hayCaja = cortesHoy.some((c) => c.modo === "cajero" && c.fondoInicial != null);
+    const cajaInicial = turnosHoy.reduce((s, t) => s + (t.efectivoInicial || 0), 0);
+    const hayCaja = turnosHoy.length > 0;
     const devolucionesEfectivo = devueltas.reduce((s, v) => s + (v.totalDevuelto || 0), 0);
     cont.querySelector("#res").innerHTML = tarjeta("Total vendido", formato(total))
       + tarjeta("Ventas", validas.length) + tarjeta("Ganancia", formato(ganancia))
@@ -155,7 +155,7 @@ function vistaCierre(cont) {
       <div class="pv-fila"><span>Crédito</span><span>${formato(pagado("credito"))}</span></div>`;
   };
   escuchar(query(collection(db, "ventas"), where("dia", "==", hoy)), (lista) => { ventasHoy = lista; pintarCierre(); });
-  escuchar(query(collection(db, "cortes"), where("dia", "==", hoy)), (lista) => { cortesHoy = lista; pintarCierre(); });
+  escuchar(query(collection(db, "turnos"), where("dia", "==", hoy)), (lista) => { turnosHoy = lista; pintarCierre(); });
 }
 
 // ---- Devoluciones ----
