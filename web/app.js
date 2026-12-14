@@ -20,7 +20,11 @@ const HINTS_CAMARA = new Map([
 ]);
 
 const app = document.getElementById("app");
-const cajaId = new URLSearchParams(location.search).get("caja");
+// El celular queda vinculado como caja: el código del QR se guarda y al abrir la app entra directo a la caja.
+// «Salir de caja» abre el panel (?panel) sin desvincular; desde ahí se puede volver o desvincular.
+const params = new URLSearchParams(location.search);
+const leerGuardada = () => { try { return localStorage.getItem("mitiendaCaja"); } catch { return null; } };
+const cajaId = params.get("caja") || (params.has("panel") ? null : leerGuardada());
 
 const formato = (v) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(Number(v) || 0);
 const hoy = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -51,13 +55,21 @@ async function iniciar() {
     await sesionLista;
     caja = await getDoc(doc(db, "cajas", cajaId));
   } catch (e) {
-    app.innerHTML = `<div class="aviso">No hay conexión para verificar la caja. Intenta con internet.</div>`;
-    return;
+    caja = null;
+    // Sin internet: si este celular ya estaba vinculado a esta caja, se sigue usando sin verificar.
+    if (leerGuardada() !== cajaId) {
+      app.innerHTML = `<div class="aviso">No hay conexión para verificar la caja. Intenta con internet.</div>`;
+      return;
+    }
   }
-  if (!caja.exists() || caja.data().activa === false) {
+  if (caja && (!caja.exists() || caja.data().activa === false)) {
+    try { if (leerGuardada() === cajaId) localStorage.removeItem("mitiendaCaja"); } catch {}
     app.innerHTML = `<div class="aviso">Esta caja no está activa. Genera un nuevo QR desde la PC.</div>`;
     return;
   }
+  try { localStorage.setItem("mitiendaCaja", cajaId); } catch {}
+  // Deja la dirección limpia con el código, para que al recargar o crear acceso directo siga siendo la caja.
+  if (params.get("caja") !== cajaId) history.replaceState(null, "", `${location.pathname}?caja=${encodeURIComponent(cajaId)}`);
   // Número del ticket que se abre en el celular: sale del contador compartido con la PC.
   tomarNumeroTicket().then((n) => { numTicket = n; pintar(); }).catch(() => {});
   onSnapshot(collection(db, "productos"), (snap) => {
@@ -140,7 +152,7 @@ function pintar() {
   document.getElementById("escanear").onclick = () => escanear(agregar);
   document.getElementById("vaciar").onclick = () => { if (carrito.length && !confirm("¿Cancelar esta venta? Se quitan todos los artículos del ticket.")) return; carrito = []; pintar(); };
   // Volver al panel completo (inventario, ventas, cortes, reportes…) como administrador
-  document.getElementById("salirCaja").onclick = () => { if (carrito.length && !confirm("Hay artículos en el ticket. ¿Salir de la caja de todos modos?")) return; location.href = location.pathname; };
+  document.getElementById("salirCaja").onclick = () => { if (carrito.length && !confirm("Hay artículos en el ticket. ¿Salir de la caja de todos modos?")) return; location.href = `${location.pathname}?panel`; };
   document.getElementById("verVentas").onclick = () => ventasDelDia();
   document.getElementById("cobrar").onclick = () => cobrar(msg);
   app.querySelectorAll(".acc button").forEach((b) => b.onclick = () => {

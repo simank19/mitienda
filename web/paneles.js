@@ -58,7 +58,14 @@ export function iniciarPanel(app) {
     st.textContent = ESTILOS;
     document.head.appendChild(st);
   }
+  let vinculada = null;
+  try { vinculada = localStorage.getItem("mitiendaCaja"); } catch {}
   app.innerHTML = `
+    ${vinculada ? `<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;font-size:14px">
+      <span style="flex:1;color:var(--suave)">Este celular está vinculado como caja.</span>
+      <button class="btn" id="volverCaja" style="white-space:nowrap">Volver a la caja</button>
+      <button class="btn sec" id="desvincular" style="white-space:nowrap">Desvincular</button>
+    </div>` : ""}
     <div style="display:flex;gap:6px;margin-bottom:8px">
       <input id="codigoCaja" placeholder="Enlace o código de la caja del PC" />
       <button class="btn sec" id="escanearQR" title="Escanear el QR de la PC" style="white-space:nowrap">📷 QR</button>
@@ -77,6 +84,14 @@ export function iniciarPanel(app) {
     if (!/^[A-Za-z0-9_-]{6,}$/.test(id || "")) return alert("Ese enlace o código no es válido.");
     location.href = `${location.pathname}?caja=${encodeURIComponent(id)}`;
   };
+  if (vinculada) {
+    app.querySelector("#volverCaja").onclick = () => { location.href = `${location.pathname}?caja=${encodeURIComponent(vinculada)}`; };
+    app.querySelector("#desvincular").onclick = () => {
+      if (!confirm("¿Desvincular este celular? Para volver a usarlo como caja tendrás que escanear el QR de nuevo.")) return;
+      try { localStorage.removeItem("mitiendaCaja"); } catch {}
+      location.href = `${location.pathname}?panel`;
+    };
+  }
   app.querySelector("#vincular").onclick = () => vincularCon(app.querySelector("#codigoCaja").value);
   // Escanea el QR que muestra la PC con la cámara del celular y vincula la caja.
   app.querySelector("#escanearQR").onclick = async () => {
