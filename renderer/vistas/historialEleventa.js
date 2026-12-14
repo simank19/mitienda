@@ -196,6 +196,8 @@ export function montarHistorialEleventa(contenedor) {
   // Cada doc tiene id fijo, así que repetir la carga solo sobrescribe lo mismo. Se detiene al
   // llegar al límite diario gratuito y retoma donde quedó al día siguiente.
   const LIMITE_DIARIO = 18000; // margen bajo las 20.000 escrituras diarias del plan gratuito
+  const VENTAS_DESDE = "2026-12-01"; // tickets que se suben a la nube (diciembre de 2026)
+  const CORTES_DESDE = "2025-04-01"; // cortes que se suben a la nube (desde abril de 2025)
   const CLAVE_PROGRESO = "importEleventa.v1";
 
   function progresoGuardado() {
@@ -214,6 +216,11 @@ export function montarHistorialEleventa(contenedor) {
         mapear: (p) => [p.id, { ...sinId(p), creado: serverTimestamp() }] },
       { col: "clientes", items: datos.clientes || [],
         mapear: (c) => [c.id, sinId(c)] },
+      // Solo los tickets del mes actual y los cortes desde abril de 2025; el resto queda en la PC.
+      { col: "ventas", items: (datos.ventas || []).filter((v) => String(v.dia) >= VENTAS_DESDE),
+        mapear: (v) => [v.id, { ...sinId(v), creado: ms(v.creadoISO) }] },
+      { col: "cortes", items: (datos.cortes || []).filter((c) => String(c.dia) >= CORTES_DESDE),
+        mapear: (c) => [c.id, { ...sinId(c), creado: ms(c.creadoISO) }] },
     ];
   }
 
