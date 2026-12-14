@@ -93,7 +93,7 @@ export function iniciarPanel(app) {
     };
     cont.querySelector("#cerrarQR").onclick = cerrar;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
       video.srcObject = stream;
       await video.play();
       const { BrowserMultiFormatReader } = await import("@zxing/browser");

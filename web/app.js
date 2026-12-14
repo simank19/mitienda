@@ -8,6 +8,13 @@ import { db, sesionLista } from "../renderer/firebase.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../renderer/promos.js";
 import { iniciarPanel } from "./paneles.js";
 import { BrowserMultiFormatReader } from "@zxing/browser";
+import { BarcodeFormat, DecodeHintType } from "@zxing/library";
+
+// Formatos de códigos de tienda (EAN, UPC, Code 128) y QR. Con pistas y buena resolución se leen mejor.
+const HINTS_CAMARA = new Map([
+  [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E, BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.ITF, BarcodeFormat.QR_CODE]],
+  [DecodeHintType.TRY_HARDER, true],
+]);
 
 const app = document.getElementById("app");
 const cajaId = new URLSearchParams(location.search).get("caja");
@@ -149,7 +156,9 @@ async function escanear(onCodigo) {
   const video = cont.querySelector("video");
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: { ideal: "continuous" } },
+    });
   } catch (err) {
     cont.querySelector("#msgCam").textContent = "No se pudo usar la cámara. Revisa el permiso de cámara de la app.";
     return;
@@ -167,7 +176,7 @@ async function escanear(onCodigo) {
     cont.innerHTML = "";
   };
   cont.querySelector("#cerrarCam").onclick = cerrar;
-  const reader = new BrowserMultiFormatReader();
+  const reader = new BrowserMultiFormatReader(HINTS_CAMARA, 250);
   controles = await reader.decodeFromVideoElement(video, (resultado) => {
     if (resultado && !cerrado) {
       const codigo = resultado.getText();
