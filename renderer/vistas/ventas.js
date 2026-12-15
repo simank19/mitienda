@@ -7,7 +7,7 @@ import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 import { gananciaUnitaria } from "../costos.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../promos.js";
 import { htmlTicket } from "../ticket.js";
-import { abrirMovimientoCaja, abrirHistorial } from "./caja.js";
+import { abrirMovimientoCaja, abrirHistorial, abrirPagoProveedor } from "./caja.js";
 import { modoLocal } from "../nube.js";
 import { tomarNumeroTicket } from "../contadores.js";
 let reservaInicialPC = null;
@@ -47,7 +47,7 @@ export function renderVentas(vista) {
           <button class="tecla" id="kF6" title="Guarda el ticket actual para retomarlo después"><kbd>F6</kbd> Pendiente</button>
           <button class="tecla" id="kF7" title="Registra dinero que entra a la caja"><kbd>F7</kbd> Entradas</button>
           <button class="tecla" id="kF8" title="Registra dinero que sale de la caja"><kbd>F8</kbd> Salidas</button>
-          <button class="tecla" id="kF9" title="Muestra el precio y la existencia del código escrito"><kbd>F9</kbd> Precio</button>
+          <button class="tecla" id="kF9" title="Tomé de caja menor y le pagué a un proveedor (Shift+F9: ver precio)"><kbd>F9</kbd> Proveedor</button>
           <button class="tecla" id="kF10" title="Busca un producto por nombre o código"><kbd>F10</kbd> Buscar</button>
           <button class="tecla" id="kF11" title="Usa el precio de mayoreo en este ticket"><kbd>F11</kbd> Mayoreo</button>
           <button class="tecla" id="kCobrar" title="Cobra la venta e imprime el ticket"><kbd>F12</kbd> Cobrar</button>
@@ -180,7 +180,8 @@ export function renderVentas(vista) {
     else if (e.key === "F6") { e.preventDefault(); pendiente(); }
     else if (e.key === "F7") { e.preventDefault(); abrirMovimientoCaja("entrada"); }
     else if (e.key === "F8") { e.preventDefault(); abrirMovimientoCaja("salida"); }
-    else if (e.key === "F9") { e.preventDefault(); verificador(); }
+    else if (e.key === "F9" && e.shiftKey) { e.preventDefault(); verificador(); } // Shift+F9: precio
+    else if (e.key === "F9") { e.preventDefault(); abrirPagoProveedor(); }
     else if (e.key === "F10") { e.preventDefault(); buscarProducto(); }
     else if (e.key === "Insert") { e.preventDefault(); productoComun("Varios"); }
     else if (e.ctrlKey && e.key.toLowerCase() === "p") { e.preventDefault(); productoComun(""); }
@@ -232,7 +233,7 @@ export function renderVentas(vista) {
   vista.querySelector("#kF7").addEventListener("click", () => abrirMovimientoCaja("entrada"));
   vista.querySelector("#kF8").addEventListener("click", () => abrirMovimientoCaja("salida"));
   vista.querySelector("#kDel").addEventListener("click", eliminarSeleccion);
-  vista.querySelector("#kF9").addEventListener("click", verificador);
+  vista.querySelector("#kF9").addEventListener("click", abrirPagoProveedor);
   vista.querySelector("#kF5").addEventListener("click", cambiarTicket);
   vista.querySelector("#kF6").addEventListener("click", pendiente);
   vista.querySelector("#kCobrar").addEventListener("click", () => cobrar(true));
@@ -460,7 +461,7 @@ export function renderVentas(vista) {
     const promo = p ? promoVigente(promos, p.id, hoyISO()) : null;
     msg.textContent = p
       ? `${p.descripcion}: ${formatoCOP(p.precio)} · existencia ${p.existencia ?? 0}${promo ? ` · Promoción: ${reglaPromo(promo, formatoCOP)}` : ""}`
-      : "Escribe el código en la casilla y pulsa F9 para ver su precio.";
+      : "Escribe el código en la casilla y pulsa Shift+F9 para ver su precio.";
   }
 
   // Importe de una línea del carrito, con la promoción vigente del producto si la hay.

@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { addDoc, collection, doc, getDocs, query, where, runTransaction, serverTimestamp, writeBatch } from "../firestore.js";
+import { addDoc, collection, doc, getDocs, onSnapshot, query, where, runTransaction, serverTimestamp, writeBatch } from "../firestore.js";
 import { modoLocal } from "../nube.js";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto, porcionesPago, etiquetaPago } from "../util.js";
@@ -181,3 +181,99 @@ export function exportarVentasExcel(ventas, nombre = "facturas") {
   XLSX.writeFile(libro, `${nombre}-${hoyISO()}.xlsx`);
 }
 
+
+// F9 · Pago a proveedor: lo que se toma de la caja menor entra al efectivo y lo que se le paga al proveedor sale.
+// Queda en caja_movimientos (para el corte) y en pagos_proveedores (para el reporte por día, mes o año).
+export function abrirPagoProveedor() {
+  if (document.querySelector("dialog[open]")) return;
+  const proveedores = [...new Set([...(window.__config?.proveedores || []), ...JSON.parse(localStorage.getItem("mitienda.proveedores") || "[]")])];
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `
+    <form method="dialog" class="card" style="min-width:440px">
+      <h3 style="margin-top:0">Pago a proveedor (F9)</h3>
+      <div class="grid-form">
+        <label style="grid-column:1/-1">Proveedor<input name="proveedor" list="provPago" required placeholder="Nombre del proveedor" />
+          <datalist id="provPago">${proveedores.map((p) => `<option value="${esc(p)}"></option>`).join("")}</datalist></label>
+        <label>Tomé de caja menor (COP)<input name="tomado" type="number" min="0" step="1" placeholder="0" /></label>
+        <label>Le pagué (COP)<input name="pagado" type="number" min="1" step="1" required /></label>
+        <label style="grid-column:1/-1">Concepto (opcional)<input name="concepto" placeholder="Ej. Gaseosas factura 1234" /></label>
+      </div>
+      <div class="card" id="resPago" style="margin:12px 0 0;display:grid;gap:4px;font-size:14px"></div>
+      <p class="alerta" id="err"></p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+        <button class="btn sec" value="cancel">Cancelar</button>
+        <button class="btn" id="ok" type="button">Guardar (Enter)</button>
+      </div>
+    </form>`;
+  document.body.appendChild(dlg);
+  const v = (n) => dlg.querySelector(`[name=${n}]`);
+  const num = (n) => Math.round(Number(v(n).value) || 0);
+  const res = dlg.querySelector("#resPago");
+  const resumen = () => {
+    const t = num("tomado"), p = num("pagado"), q = t - p;
+    res.innerHTML = `
+      <div style="display:flex;justify-content:space-between"><span>Entra a la caja</span><b style="color:var(--ok)">+ ${formatoCOP(t)}</b></div>
+      <div style="display:flex;justify-content:space-between"><span>Sale al proveedor</span><b style="color:var(--alerta)">− ${formatoCOP(p)}</b></div>
+      <div style="display:flex;justify-content:space-between;border-top:1px solid var(--borde);padding-top:4px"><span>Queda en la caja</span><b>${q >= 0 ? "+ " : "− "}${formatoCOP(Math.abs(q))}</b></div>`;
+  };
+  dlg.addEventListener("input", resumen);
+  resumen();
+  dlg.querySelector("#ok").addEventListener("click", () => {
+    const proveedor = v("proveedor").value.trim();
+    const tomado = num("tomado"), pagado = num("pagado");
+    const concepto = v("concepto").value.trim();
+    if (!proveedor || pagado <= 0) { dlg.querySelector("#err").textContent = "Escribe el proveedor y cuánto le pagaste."; return; }
+    const base = { cajero: window.__cajero?.nombre || "", dia: hoyISO(), fechaTexto: fechaHoraTexto(), creado: serverTimestamp() };
+    // Sin await: funciona en modo local o sin internet (se sube en la noche)
+    if (tomado > 0) addDoc(collection(db, "caja_movimientos"), { ...base, tipo: "entrada", monto: tomado, concepto: `De caja menor para pagar a ${proveedor}`, cajaMenor: true }).catch(() => {});
+    addDoc(collection(db, "caja_movimientos"), { ...base, tipo: "salida", monto: pagado, concepto: `Pago a proveedor ${proveedor}${concepto ? ` · ${concepto}` : ""}`, pagoProveedor: true }).catch(() => {});
+    addDoc(collection(db, "pagos_proveedores"), { ...base, proveedor, tomado, pagado, concepto, mes: hoyISO().slice(0, 7), anio: hoyISO().slice(0, 4) }).catch(() => {});
+    try { localStorage.setItem("mitienda.proveedores", JSON.stringify([...new Set([proveedor, ...proveedores])].slice(0, 200))); } catch {}
+    dlg.close();
+  });
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.showModal();
+}
+
+// Reporte de pagos a proveedores por día, mes o año.
+export function montarPagosProveedores(cont) {
+  cont.innerHTML = `
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <h3 style="margin:0;flex:1">Pagos a proveedores</h3>
+      <button class="btn sec" data-per="dia">Día</button><button class="btn sec" data-per="mes">Mes</button><button class="btn sec" data-per="anio">Año</button>
+      <input type="date" id="ppFecha" value="${hoyISO()}" />
+      <button class="btn" id="ppNuevo" type="button"><kbd>F9</kbd> Nuevo pago</button>
+    </div>
+    <div style="overflow:auto;margin-top:10px"><table>
+      <thead><tr><th>Fecha y hora</th><th>Proveedor</th><th>Concepto</th><th>Cajero</th><th class="num">De caja menor</th><th class="num">Pagado</th></tr></thead>
+      <tbody id="ppTb"></tbody>
+    </table></div>
+    <p id="ppTot" style="font-weight:700;margin:8px 0 0"></p>
+    <div id="ppProv" style="color:var(--suave);font-size:14px"></div>`;
+  let per = "dia";
+  let des = null;
+  const fecha = cont.querySelector("#ppFecha");
+  const cargar = () => {
+    des?.();
+    const f = fecha.value || hoyISO();
+    const [campo, valor] = per === "dia" ? ["dia", f] : per === "mes" ? ["mes", f.slice(0, 7)] : ["anio", f.slice(0, 4)];
+    cont.querySelectorAll("[data-per]").forEach((b) => b.classList.toggle("activo", b.dataset.per === per));
+    des = onSnapshot(query(collection(db, "pagos_proveedores"), where(campo, "==", valor)), (s) => {
+      const l = s.docs.map((d) => d.data()).sort((a, b) => (b.creado?.toMillis?.() ?? Infinity) - (a.creado?.toMillis?.() ?? Infinity));
+      cont.querySelector("#ppTb").innerHTML = l.map((p) => `<tr><td>${esc(p.fechaTexto || p.dia)}</td><td>${esc(p.proveedor)}</td><td>${esc(p.concepto || "")}</td><td>${esc(p.cajero || "")}</td>
+        <td class="num">${p.tomado ? formatoCOP(p.tomado) : "—"}</td><td class="num">${formatoCOP(p.pagado)}</td></tr>`).join("")
+        || `<tr><td colspan="6">Sin pagos a proveedores en este periodo.</td></tr>`;
+      const total = l.reduce((x, p) => x + (p.pagado || 0), 0);
+      const nombre = per === "dia" ? "del día" : per === "mes" ? "del mes" : "del año";
+      cont.querySelector("#ppTot").textContent = `Total pagado ${nombre}: ${formatoCOP(total)} · ${l.length} pago(s)`;
+      const porProv = {};
+      for (const p of l) porProv[p.proveedor] = (porProv[p.proveedor] || 0) + (p.pagado || 0);
+      cont.querySelector("#ppProv").textContent = Object.entries(porProv).sort((a, b) => b[1] - a[1]).map(([k, x]) => `${k}: ${formatoCOP(x)}`).join(" · ");
+    }, () => {});
+  };
+  cont.querySelectorAll("[data-per]").forEach((b) => b.addEventListener("click", () => { per = b.dataset.per; cargar(); }));
+  fecha.addEventListener("change", cargar);
+  cont.querySelector("#ppNuevo").addEventListener("click", abrirPagoProveedor);
+  cargar();
+  return () => des?.();
+}

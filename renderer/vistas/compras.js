@@ -6,10 +6,11 @@ import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 import { costoPromedio, redondear2 } from "../costos.js";
 import { registrarMovimiento } from "./movimientos.js";
+import { montarPagosProveedores } from "./caja.js";
 
 export function renderCompras(vista) {
   vista.innerHTML = `
-    <h2>Compras a proveedores</h2>
+    <h2>Compras y pagos a proveedores</h2>
     <div class="card">
       <form id="form" class="grid-form">
         <label>Proveedor<input name="proveedor" list="listaProveedores" placeholder="Nombre del proveedor" />
@@ -24,6 +25,7 @@ export function renderCompras(vista) {
       </form>
       <p id="msg" class="alerta"></p>
     </div>
+    <div class="card" id="pagosProv"></div>
     <div class="card" style="overflow:auto"><h3 style="margin-top:0">Compras de hoy</h3><table>
       <thead><tr><th>Fecha y hora</th><th>Proveedor</th><th>Producto</th><th class="num">Cant.</th><th class="num">Costo</th><th class="num">Total</th></tr></thead>
       <tbody id="tb"></tbody>
@@ -50,6 +52,7 @@ export function renderCompras(vista) {
         || `<tr><td colspan="6">Sin compras hoy</td></tr>`;
     }),
   ];
+  unsubs.push(montarPagosProveedores(vista.querySelector("#pagosProv")));
   window.__unsubVista?.();
   window.__unsubVista = () => unsubs.forEach((u) => u());
 
