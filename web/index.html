@@ -36,9 +36,29 @@
 <body>
   <h1>mitienda · caja móvil</h1>
   <main id="app"></main>
-  <script src="dist/app.js"></script>
   <script>
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+    // En la app del celular el código se actualiza solo: si ya se bajó una versión más nueva que la que
+    // trae la APK, se usa esa (sin reinstalar). Si algo falla, se usa la que viene en la APK.
+    (async function () {
+      var poner = function (src, codigo) { var s = document.createElement("script"); if (codigo) s.textContent = codigo; else s.src = src; document.body.appendChild(s); };
+      var nativo = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
+      window.__webVersion = 0;
+      try {
+        var base = await (await fetch("version.json", { cache: "no-store" })).json();
+        window.__webVersion = base.web || 0;
+        if (nativo && window.caches && !/sinActualizar/.test(location.search)) {
+          var c = await caches.open("mitienda-codigo");
+          // Si el código bajado no arrancó la vez pasada, se borra y se vuelve al de la APK
+          if (localStorage.getItem("mt.probando")) { localStorage.removeItem("mt.probando"); await caches.delete("mitienda-codigo"); c = await caches.open("mitienda-codigo"); }
+          var v = await c.match("version");
+          var vj = v ? await v.json() : null;
+          var js = vj && vj.web > window.__webVersion ? await c.match("app.js") : null;
+          if (js) { window.__webVersion = vj.web; localStorage.setItem("mt.probando", "1"); poner(null, await js.text()); return; }
+        }
+      } catch (e) {}
+      poner("dist/app.js");
+    })();
+    if (!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
   </script>
 </body>
 </html>

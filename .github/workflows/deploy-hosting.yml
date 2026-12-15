@@ -30,7 +30,10 @@ jobs:
         run: npm install
 
       - name: Build caja del celular
-        run: npm run build
+        run: |
+          # Versión del código (hora del commit): la app del celular la compara para bajarse el código nuevo
+          echo "{\"web\": $(git log -1 --format=%ct)}" > web/version.json
+          npm run build
 
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@v0

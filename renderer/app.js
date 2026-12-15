@@ -446,3 +446,30 @@ new MutationObserver(() => {
     || (f.idx >= 0 && enfocables(raiz)[Math.min(f.idx, enfocables(raiz).length - 1)]);
   if (nuevo && nuevo.isConnected) { nuevo.focus({ preventScroll: true }); ultimoFoco = { ...f, el: nuevo }; }
 }).observe(document.body, { childList: true, subtree: true });
+
+// Aviso de actualización de la PC: descargando (con %) y lista para instalar.
+(() => {
+  const act = window.mitienda?.actualizacion;
+  if (!act) return;
+  let version = "";
+  const esc = (t) => String(t ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+  act.alEstado((e) => {
+    if (e.version) version = e.version;
+    let d = document.getElementById("avisoActPC");
+    if (!d) {
+      d = document.createElement("div");
+      d.id = "avisoActPC";
+      d.style.cssText = "position:fixed;right:14px;bottom:40px;z-index:60;background:#1d4ed8;color:#fff;border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.35)";
+      document.body.appendChild(d);
+    }
+    if (e.fase === "descargando") {
+      d.innerHTML = `<span>Descargando actualización ${esc(version)}… ${e.porcentaje || 0}%</span>`;
+    } else if (e.fase === "lista") {
+      d.innerHTML = `<span>Actualización ${esc(version)} lista.</span>
+        <button class="btn" id="actYa" style="background:#fff;color:#1d4ed8">Reiniciar y actualizar</button>
+        <button class="btn sec" id="actLuego" title="Se instala sola al cerrar mitienda">Al cerrar</button>`;
+      d.querySelector("#actYa").onclick = () => act.instalar();
+      d.querySelector("#actLuego").onclick = () => d.remove();
+    }
+  });
+})();

@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld("mitienda", {
   },
   alSalir: (cuando) => ipcRenderer.on("app:antesDeSalir", () => cuando()),
   listoParaCerrar: () => ipcRenderer.invoke("app:listoParaCerrar"),
+  actualizacion: {
+    alEstado: (fn) => ipcRenderer.on("act:estado", (_e, est) => fn(est)),
+    instalar: () => ipcRenderer.invoke("act:instalar"),
+    buscar: () => ipcRenderer.invoke("act:buscar"),
+  },
   lan: {
     productos: (cambios, quitados, completo) => ipcRenderer.invoke("lan:productos", cambios, quitados, completo),
     extras: (e) => ipcRenderer.invoke("lan:extras", e),

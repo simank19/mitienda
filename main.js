@@ -232,17 +232,13 @@ function createWindow() {
 function activarActualizaciones(win) {
   if (!app.isPackaged) return;
   autoUpdater.autoDownload = true;
-  autoUpdater.on("update-downloaded", async (info) => {
-    const r = await dialog.showMessageBox(win, {
-      type: "info",
-      buttons: ["Reiniciar ahora", "Después"],
-      defaultId: 0,
-      cancelId: 1,
-      message: `Hay una nueva versión de mitienda (${info.version}).`,
-      detail: "Se instala al reiniciar (o sola al cerrar mitienda). Lo del día queda guardado en la PC.",
-    });
-    if (r.response === 0) autoUpdater.quitAndInstall();
-  });
+  // Aviso dentro de la app (abajo a la derecha): descargando con %, y «Reiniciar y actualizar» cuando está lista.
+  const avisar = (estado) => { if (!win.isDestroyed()) win.webContents.send("act:estado", estado); };
+  autoUpdater.on("update-available", (info) => avisar({ fase: "descargando", version: info.version, porcentaje: 0 }));
+  autoUpdater.on("download-progress", (p) => avisar({ fase: "descargando", porcentaje: Math.round(p.percent || 0) }));
+  autoUpdater.on("update-downloaded", (info) => avisar({ fase: "lista", version: info.version }));
+  ipcMain.handle("act:instalar", () => autoUpdater.quitAndInstall());
+  ipcMain.handle("act:buscar", () => buscar());
   autoUpdater.on("error", (err) => console.warn("Actualización:", err?.message));
   const buscar = () => autoUpdater.checkForUpdates().catch((err) => console.warn("Actualización:", err?.message));
   buscar();
