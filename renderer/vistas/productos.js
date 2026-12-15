@@ -125,7 +125,7 @@ export function renderProductos(vista) {
            <button class="btn sec" data-ajuste="${p.id}">Ajuste</button>
            <button class="btn sec" data-kardex="${p.id}">Kárdex</button>
            <button class="btn peligro" data-eliminar="${p.id}">Eliminar</button>`;
-      return `<tr>
+      return `<tr class="${(p.usaInventario !== false && (p.existencia ?? 0) <= 0) ? "sin-stock" : (p.existencia ?? 0) <= (p.minimo ?? 3) ? "stock-bajo" : ""}">
         <td>${esc(p.codigo || "")}</td>
         <td>${esc(p.descripcion)}</td>
         <td>${esc(p.departamento || "")}</td>
@@ -133,7 +133,7 @@ export function renderProductos(vista) {
         <td class="num">${formatoCOP(p.precio)}</td>
         <td class="num">${formatoCOP(gananciaUnitaria(p.precio, p.costo))}</td>
         <td class="num">${margenPorcentaje(p.precio, p.costo).toFixed(1)}%</td>
-        <td class="num">${p.existencia ?? 0}</td>
+        <td class="num existencia">${p.existencia ?? 0}</td>
         <td class="num">${p.minimo ?? 3}</td>
         <td>${p.perecedero ? (p.vencimiento || "—") + " " + badge : "—"}</td>
         <td>${esc(p.ingresoTexto || p.fechaIngreso || "")}</td>

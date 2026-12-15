@@ -133,9 +133,9 @@ export function renderInventario(vista) {
       const t = q.value.trim().toLowerCase();
       const lista = productos.filter((p) => p.activo !== false &&
         (!t || (p.codigo || "").toLowerCase().includes(t) || (p.descripcion || "").toLowerCase().includes(t)));
-      pintarFilas(tb, ordenar(lista, panel.querySelector("#orden").value), (p) => `<tr>
+      pintarFilas(tb, ordenar(lista, panel.querySelector("#orden").value), (p) => `<tr class="${(p.usaInventario !== false && (p.existencia ?? 0) <= 0) ? "sin-stock" : (p.existencia ?? 0) <= (p.minimo ?? 3) ? "stock-bajo" : ""}">
         <td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
-        <td class="num">${p.existencia ?? 0}</td><td class="num">${formatoCOP(p.precio)}</td>
+        <td class="num existencia">${p.existencia ?? 0}</td><td class="num">${formatoCOP(p.precio)}</td>
         <td class="num">${formatoCOP(p.costo)}</td>
         ${rapido ? `<td><input type="number" min="1" step="1" data-cant="${p.id}" placeholder="0" style="width:90px" /></td>` : ""}
         <td><button class="btn sec" data-id="${p.id}">${boton}</button></td>

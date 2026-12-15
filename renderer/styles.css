@@ -168,3 +168,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 :focus-visible { outline: 3px solid #f59e0b !important; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(245, 158, 11, .25) !important; }
 input:focus, select:focus, textarea:focus { outline: 3px solid #f59e0b !important; outline-offset: 1px; }
 .dropdown button:focus-visible { background: var(--acento); color: #fff; }
+
+/* Productos sin existencias (0 o menos) en rojo; bajo el mínimo en naranja. */
+tr.sin-stock td { color: #ef4444; }
+tr.sin-stock td:first-child { box-shadow: inset 3px 0 0 #ef4444; }
+tr.stock-bajo td.num.existencia { color: #f59e0b; font-weight: 700; }

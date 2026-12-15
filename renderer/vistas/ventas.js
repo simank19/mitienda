@@ -423,7 +423,7 @@ export function renderVentas(vista) {
     const pintarRes = () => {
       const t = q.value.trim().toLowerCase();
       const lista = productos.filter((p) => p.activo !== false && (!t || (p.descripcion || "").toLowerCase().includes(t) || (p.codigo || "").toLowerCase().includes(t))).slice(0, 50);
-      res.innerHTML = lista.map((p) => `<tr data-c="${esc(p.codigo || "")}" tabindex="0" style="cursor:pointer"><td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td><td class="num">${formatoCOP(p.precio)}</td><td class="num">${p.existencia ?? 0}</td></tr>`).join("")
+      res.innerHTML = lista.map((p) => `<tr data-c="${esc(p.codigo || "")}" tabindex="0" style="cursor:pointer" class="${(p.usaInventario !== false && (p.existencia ?? 0) <= 0) ? "sin-stock" : (p.existencia ?? 0) <= (p.minimo ?? 3) ? "stock-bajo" : ""}"><td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td><td class="num">${formatoCOP(p.precio)}</td><td class="num existencia">${p.existencia ?? 0}</td></tr>`).join("")
         || `<tr><td colspan="4">Sin resultados</td></tr>`;
     };
     q.addEventListener("input", pintarRes);
