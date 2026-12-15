@@ -12,6 +12,7 @@ import { pedirLogin } from "./login.js";
 import { iniciarConfig, respaldoDiarioSiCorresponde } from "./config.js";
 import { pedirEfectivoInicial } from "./turno.js";
 import { sesionLista, db } from "./firebase.js";
+import { alCambiarNube, cfgNube, guardarCfgNube, iniciarNube, subirAhora } from "./nube.js";
 import { collection, onSnapshot } from "firebase/firestore";
 import { respaldoAntesDeSalir } from "./respaldo.js";
 
@@ -184,13 +185,36 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---- Estado de conexión y fecha ----
-window.addEventListener("online", () => setEstado(true));
-window.addEventListener("offline", () => setEstado(false));
-function setEstado(online) {
-  estado.textContent = online ? "En línea · sincronizado" : "Sin conexión · se sincronizará";
-  estado.classList.toggle("online", online);
+// La barra de abajo dice si la PC está en modo local (sube de noche), subiendo o al día.
+alCambiarNube((e) => {
+  estado.textContent = e.texto;
+  estado.classList.toggle("online", e.clase === "online");
+  estado.title = "Clic: subir a la nube ahora · Alt+N: cambiar la hora de subida";
+});
+estado.style.cursor = "pointer";
+estado.tabIndex = 0;
+estado.onclick = () => subirAhora();
+estado.onkeydown = (e) => { if (e.key === "Enter") subirAhora(); };
+document.addEventListener("keydown", (e) => { if (e.altKey && e.key.toLowerCase() === "n") { e.preventDefault(); dialogoNube(); } });
+function dialogoNube() {
+  const c = cfgNube();
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `<form method="dialog" class="card" style="min-width:380px">
+    <h3 style="margin-top:0">Subida a la nube</h3>
+    <p style="color:var(--suave);margin-top:0">Durante el día todo queda en esta PC (no gasta la cuota de Firebase). A la hora elegida, y al cerrar la app, se sube todo.</p>
+    <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="nAct" ${c.activo ? "checked" : ""}/> Subir solo de noche</label>
+    <label>Hora de subida<input type="time" id="nHora" value="${c.hora}" /></label>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button class="btn sec" type="button" id="nYa">Subir ahora</button>
+      <button class="btn sec" value="cancel">Cancelar</button>
+      <button class="btn" id="nOk" type="button">Guardar</button>
+    </div></form>`;
+  document.body.appendChild(dlg);
+  dlg.querySelector("#nOk").onclick = () => { guardarCfgNube({ activo: dlg.querySelector("#nAct").checked, hora: dlg.querySelector("#nHora").value || "21:00" }); dlg.close(); };
+  dlg.querySelector("#nYa").onclick = () => { dlg.close(); subirAhora(); };
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.showModal();
 }
-setEstado(navigator.onLine);
 
 function actualizarFecha() {
   fecha.textContent = new Date().toLocaleString("es-CO", { dateStyle: "full", timeStyle: "short" });
@@ -205,6 +229,7 @@ sesionLista
     // Ahorro de lecturas: estas colecciones quedan escuchando todo el tiempo. Las pantallas que las abren
     // comparten esta misma escucha y Firestore no vuelve a cobrar todos los productos cada vez que se cambia de pestaña.
     for (const c of ["productos", "clientes", "promociones"]) onSnapshot(collection(db, c), () => {}, () => {});
+    iniciarNube();
     iniciarConfig();
     iniciarSesion();
   })

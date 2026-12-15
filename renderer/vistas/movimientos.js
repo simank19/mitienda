@@ -1,4 +1,5 @@
-import { collection, addDoc, doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { transaccion } from "../tx.js";
+import { collection, addDoc, doc, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 import { costoPromedio, gananciaUnitaria, margenPorcentaje, redondear2 } from "../costos.js";
@@ -65,7 +66,7 @@ export function abrirAgregar(p) {
     const existAnt = p.existencia || 0;
     const nuevoCosto = redondear2(costoPromedio(existAnt, p.costo || 0, cant, cc));
     const precio = redondear2(d.get("precio"));
-    await runTransaction(db, async (tx) => {
+    await transaccion(async (tx) => {
       tx.update(doc(db, "productos", p.id), { existencia: existAnt + cant, costo: nuevoCosto, precio, modificado: serverTimestamp() });
     });
     await registrarMovimiento(p.id, {
@@ -118,7 +119,7 @@ export function abrirAjuste(p) {
     const precio = redondear2(d.get("precio"));
     const ref = doc(db, "productos", p.id);
     let existAnt = 0;
-    await runTransaction(db, async (tx) => {
+    await transaccion(async (tx) => {
       const snap = await tx.get(ref);
       existAnt = snap.data().existencia || 0;
       tx.update(ref, { existencia: nueva, costo, precio, modificado: serverTimestamp() });

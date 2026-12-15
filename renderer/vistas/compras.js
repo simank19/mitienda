@@ -1,5 +1,6 @@
+import { transaccion } from "../tx.js";
 import {
-  collection, doc, onSnapshot, query, where, runTransaction, serverTimestamp, addDoc,
+  collection, doc, onSnapshot, query, where, serverTimestamp, addDoc,
 } from "firebase/firestore";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
@@ -68,7 +69,7 @@ export function renderCompras(vista) {
     let nuevoCosto = 0;
     let existRes = 0;
     let nombre = "";
-    await runTransaction(db, async (tx) => {
+    await transaccion(async (tx) => {
       const snap = await tx.get(ref);
       const p = snap.data();
       existAnt = p.existencia || 0;

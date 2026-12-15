@@ -1,5 +1,6 @@
 import Chart from "chart.js/auto";
-import { writeBatch, doc, serverTimestamp, Timestamp } from "firebase/firestore";
+import { writeBatch, doc, serverTimestamp, Timestamp, collection, getDocs, getDocsFromCache, query, where } from "firebase/firestore";
+import { modoLocal } from "../nube.js";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO } from "../util.js";
 
@@ -200,82 +201,96 @@ export function montarHistorialEleventa(contenedor) {
   const CORTES_DESDE = "2025-04-01"; // cortes que se suben a la nube (desde abril de 2025)
   const CLAVE_PROGRESO = "importEleventa.v1";
 
-  function progresoGuardado() {
-    try { return JSON.parse(localStorage.getItem(CLAVE_PROGRESO)) || {}; } catch { return {}; }
+  // Primero la copia de la PC (no gasta lecturas); a la nube solo si la copia está vacía.
+  async function leer(q) {
+    try { const c = await getDocsFromCache(q); if (!c.empty) return c.docs; } catch {}
+    if (!modoLocal() && navigator.onLine) { try { return (await getDocs(q)).docs; } catch {} }
+    return [];
   }
 
-  function guardarProgreso(p) {
-    localStorage.setItem(CLAVE_PROGRESO, JSON.stringify(p));
-  }
-
-  function planImportacion() {
+  // Solo lo nuevo o lo que cambió: así un respaldo nuevo de Eleventa gasta pocas escrituras.
+  async function planImportacion(avisar) {
     const sinId = ({ id, ...r }) => r;
     const ms = (iso) => Timestamp.fromDate(new Date(iso));
+    const CAMPOS = ["codigo", "descripcion", "costo", "precio", "precioMayoreo", "existencia", "minimo", "maximo", "usaInventario"];
+    avisar("Comparando con lo que ya está en mitienda…");
+    const actuales = new Map((await leer(collection(db, "productos"))).map((d) => [d.id, d.data()]));
+    const productos = [];
+    for (const p of datos.productos.filter((x) => x.activo !== false)) {
+      const a = actuales.get(p.id);
+      if (!a) { productos.push([p.id, { ...sinId(p), creado: serverTimestamp() }]); continue; }
+      const cambio = {};
+      for (const k of CAMPOS) if (p[k] !== undefined && a[k] !== p[k]) cambio[k] = p[k];
+      // El departamento que asignaste en mitienda se respeta; solo se llena si no tiene.
+      if ((!a.departamento || /sin departamento/i.test(a.departamento)) && p.departamento && !/sin departamento/i.test(p.departamento) && a.departamento !== p.departamento) cambio.departamento = p.departamento;
+      if (Object.keys(cambio).length) productos.push([p.id, cambio]);
+    }
+    const clientesHay = new Set((await leer(collection(db, "clientes"))).map((d) => d.id));
+    const clientes = (datos.clientes || []).filter((c) => !clientesHay.has(c.id)).map((c) => [c.id, sinId(c)]);
+    const ventasHay = new Set((await leer(query(collection(db, "ventas"), where("dia", ">=", VENTAS_DESDE)))).map((d) => d.id));
+    const ventas = (datos.ventas || []).filter((v) => String(v.dia) >= VENTAS_DESDE && !ventasHay.has(v.id))
+      .map((v) => [v.id, { ...sinId(v), creado: ms(v.creadoISO) }]);
+    // Cortes: los generados por día no se repiten si ese día ya tiene uno (aunque tenga otro código).
+    const cortesHay = (await leer(query(collection(db, "cortes"), where("dia", ">=", CORTES_DESDE)))).map((d) => ({ id: d.id, ...d.data() }));
+    const diasGen = new Set(cortesHay.filter((c) => c.generado).map((c) => c.dia));
+    const turnosHay = new Set(cortesHay.filter((c) => !c.generado).map((c) => `${c.dia}|${c.cajero}|${c.totalVentas}`));
+    const ids = new Set(cortesHay.map((c) => c.id));
+    const cortes = (datos.cortes || []).filter((c) => String(c.dia) >= CORTES_DESDE && !ids.has(c.id)
+      && (c.generado ? !diasGen.has(c.dia) : !turnosHay.has(`${c.dia}|${c.cajero}|${c.totalVentas}`)))
+      .map((c) => [c.id, { ...sinId(c), creado: ms(c.creadoISO) }]);
     return [
-      { col: "productos", items: datos.productos.filter((p) => p.activo !== false),
-        mapear: (p) => [p.id, { ...sinId(p), creado: serverTimestamp() }] },
-      { col: "clientes", items: datos.clientes || [],
-        mapear: (c) => [c.id, sinId(c)] },
-      // Solo los tickets del mes actual y los cortes desde abril de 2025; el resto queda en la PC.
-      { col: "ventas", items: (datos.ventas || []).filter((v) => String(v.dia) >= VENTAS_DESDE),
-        mapear: (v) => [v.id, { ...sinId(v), creado: ms(v.creadoISO) }] },
-      { col: "cortes", items: (datos.cortes || []).filter((c) => String(c.dia) >= CORTES_DESDE),
-        mapear: (c) => [c.id, { ...sinId(c), creado: ms(c.creadoISO) }] },
+      { col: "productos", items: productos },
+      { col: "clientes", items: clientes },
+      { col: "ventas", items: ventas },
+      { col: "cortes", items: cortes },
     ];
   }
 
+  let plan = null;
   async function importarTodo() {
     if (!datos || datos.origen !== "eleventa") return;
     const boton = $("#elImportar");
-    let prog = progresoGuardado();
-    if (prog.ruta !== ruta) prog = { ruta, fase: 0, pos: 0, hoy: { fecha: "", n: 0 } };
-    const fecha = new Date().toDateString();
-    if (prog.hoy?.fecha !== fecha) prog.hoy = { fecha, n: 0 };
-
-    const fases = planImportacion();
-    const total = fases.reduce((s, f) => s + f.items.length, 0);
-    const hechos = fases.slice(0, prog.fase).reduce((s, f) => s + f.items.length, 0) + prog.pos;
-    if (hechos >= total) {
-      $("#elRuta").textContent = "La importación ya está completa.";
-      return;
-    }
-    // Confirmación dentro de la app (window.confirm no se muestra de forma fiable en Electron):
-    // el primer clic prepara y el segundo escribe.
+    const avisar = (t) => ($("#elRuta").textContent = t);
+    const hoy = new Date().toDateString();
+    let cuenta = {};
+    try { cuenta = JSON.parse(localStorage.getItem(CLAVE_PROGRESO + ".hoy")) || {}; } catch {}
+    if (cuenta.fecha !== hoy) cuenta = { fecha: hoy, n: 0 };
+    // Primer clic: compara y muestra cuánto se va a escribir. Segundo clic: escribe.
     if (!boton.dataset.confirmar) {
+      boton.disabled = true;
+      try { plan = await planImportacion(avisar); } catch (e) { avisar("No se pudo comparar: " + e.message); boton.disabled = false; return; }
+      boton.disabled = false;
+      const n = plan.reduce((s, f) => s + f.items.length, 0);
+      if (!n) { avisar("Todo está al día: no hay cambios para subir."); return; }
+      const det = plan.filter((f) => f.items.length).map((f) => `${f.items.length} ${f.col}`).join(", ");
       boton.dataset.confirmar = "1";
-      boton.textContent = `Pulsa otra vez para escribir ${total - hechos} documentos`;
-      $("#elRuta").textContent = `Se escribirán ${total - hechos} documentos (${hechos} ya cargados). El plan gratuito permite unos ${LIMITE_DIARIO} por día. Pulsa el botón otra vez para empezar.`;
+      boton.textContent = `Pulsa otra vez para guardar ${n} cambios`;
+      avisar(`Cambios encontrados: ${det}.${modoLocal() ? " Quedan en la PC y se suben en la subida de la noche." : ""}`);
       return;
     }
     delete boton.dataset.confirmar;
     boton.textContent = "Importando…";
     boton.disabled = true;
+    const total = plan.reduce((s, f) => s + f.items.length, 0);
+    let hechos = 0;
     try {
-      while (prog.fase < fases.length) {
-        const f = fases[prog.fase];
-        if (prog.pos >= f.items.length) { prog.fase++; prog.pos = 0; guardarProgreso(prog); continue; }
-        if (prog.hoy.n >= LIMITE_DIARIO) {
-          const cargadosAhora = fases.slice(0, prog.fase).reduce((s, x) => s + x.items.length, 0) + prog.pos;
-          $("#elRuta").textContent = `Límite diario alcanzado. Cargados ${cargadosAhora} de ${total}. Pulsa de nuevo mañana para continuar.`;
-          return;
+      for (const f of plan) {
+        for (let i = 0; i < f.items.length; i += 450) {
+          if (cuenta.n >= LIMITE_DIARIO) { avisar(`Límite diario alcanzado (${hechos} de ${total}). Pulsa de nuevo mañana: solo se sube lo que falte.`); return; }
+          const lote = writeBatch(db);
+          const tanda = f.items.slice(i, i + 450);
+          tanda.forEach(([id, data]) => lote.set(doc(db, f.col, id), data, { merge: true }));
+          // Sin conexión (o en modo local) el lote queda en la cola de la PC y se sube después.
+          if (modoLocal() || !navigator.onLine) lote.commit().catch(() => {}); else await lote.commit();
+          hechos += tanda.length; cuenta.n += tanda.length;
+          localStorage.setItem(CLAVE_PROGRESO + ".hoy", JSON.stringify(cuenta));
+          avisar(`Importando ${f.col}… ${hechos} de ${total}`);
         }
-        const lote = writeBatch(db);
-        const tanda = f.items.slice(prog.pos, prog.pos + 450);
-        tanda.forEach((it, k) => {
-          const [id, data] = f.mapear(it, prog.pos + k);
-          lote.set(doc(db, f.col, id), data, { merge: true });
-        });
-        await lote.commit();
-        prog.pos += tanda.length;
-        prog.hoy.n += tanda.length;
-        guardarProgreso(prog);
-        const hechosAhora = fases.slice(0, prog.fase).reduce((s, x) => s + x.items.length, 0) + prog.pos;
-        $("#elRuta").textContent = `Importando ${f.col}… ${hechosAhora} de ${total}`;
       }
-      guardarProgreso({ ruta, fase: fases.length, pos: 0, hoy: prog.hoy, completo: true });
-      $("#elRuta").textContent = `Importación completa: ${total} documentos.`;
+      plan = null;
+      avisar(`Listo: ${total} cambios guardados${modoLocal() ? " en la PC; se suben en la subida de la noche" : ""}.`);
     } catch (e) {
-      $("#elRuta").textContent = "Error al importar: " + e.message + ". Pulsa de nuevo para continuar.";
+      avisar("Error al importar: " + e.message + ". Pulsa de nuevo: solo se sube lo que falte.");
     } finally {
       boton.disabled = false;
       boton.textContent = "Importar inventario a mitienda";

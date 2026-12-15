@@ -8,6 +8,7 @@ import { gananciaUnitaria } from "../costos.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../promos.js";
 import { htmlTicket } from "../ticket.js";
 import { abrirMovimientoCaja, abrirHistorial } from "./caja.js";
+import { modoLocal } from "../nube.js";
 import { tomarNumeroTicket } from "../contadores.js";
 let reservaInicialPC = null;
 // Los tickets abiertos viven aquí para no perderlos al ir a otra pantalla (Inventario, Clientes…) y volver.
@@ -800,7 +801,7 @@ export function renderVentas(vista) {
       }
     });
 
-    if (!navigator.onLine) {
+    if (!navigator.onLine || modoLocal()) {
       await sinInternet();
     } else {
       // Si la red se cae a mitad y la transacción falla por conexión, se guarda igual sin internet.

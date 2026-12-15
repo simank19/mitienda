@@ -1,4 +1,5 @@
-import { collection, doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { transaccion } from "./tx.js";
+import { collection, doc, serverTimestamp } from "firebase/firestore";
 import { db } from "./firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto, porcionesPago } from "./util.js";
 
@@ -8,7 +9,7 @@ export async function devolverVenta(v, quien) {
   if (v.devuelta) return alert("Esta venta ya fue devuelta.");
   const credito = porcionesPago(v).filter((p) => p.metodo === "credito").reduce((s, p) => s + p.monto, 0);
   if (!confirm(`¿Devolver la venta #${v.id.slice(0, 6)} por ${formatoCOP(v.total)}?\nSe regresa el inventario${credito ? " y se descuenta del saldo del cliente" : ""}. Esta acción no se puede deshacer.`)) return;
-  await runTransaction(db, async (tx) => {
+  await transaccion(async (tx) => {
     const ventaRef = doc(db, "ventas", v.id);
     const snapV = await tx.get(ventaRef);
     if (snapV.data()?.devuelta) throw new Error("Esta venta ya fue devuelta.");

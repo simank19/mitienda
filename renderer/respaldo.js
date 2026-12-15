@@ -1,3 +1,4 @@
+import { cfgNube, subirAhora } from "./nube.js";
 import { collection, getDocs, getDocsFromCache } from "firebase/firestore";
 import { db } from "./firebase.js";
 import { hoyISO } from "./util.js";
@@ -61,6 +62,13 @@ export function respaldoAntesDeSalir() {
 
   async function ejecutar() {
     acciones.innerHTML = "";
+    // Antes de cerrar se sube a la nube lo que quedó en la PC durante el día (máx. 90 s).
+    if (cfgNube().activo && navigator.onLine) {
+      estado.textContent = "Subiendo a la nube lo del día…";
+      barra.style.width = "5%";
+      const ok = await subirAhora(90000);
+      estado.textContent = ok ? "Nube al día. Guardando respaldo…" : "No terminó de subir; se sube al abrir de nuevo. Guardando respaldo…";
+    }
     try {
       const ruta = await respaldoCompleto((fraccion, texto) => {
         const pct = Math.round(fraccion * 100);

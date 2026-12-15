@@ -1,5 +1,6 @@
+import { transaccion } from "../tx.js";
 import {
-  collection, doc, onSnapshot, runTransaction, serverTimestamp, addDoc, getDocs, query, where,
+  collection, doc, onSnapshot, serverTimestamp, addDoc, getDocs, query, where,
 } from "firebase/firestore";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto, porcionesPago } from "../util.js";
@@ -81,7 +82,7 @@ export function renderCreditos(vista) {
         f.querySelector("#err").textContent = "El monto debe ser mayor a cero y no superar el saldo.";
         return;
       }
-      await runTransaction(db, async (tx) => {
+      await transaccion(async (tx) => {
         const ref = doc(db, "clientes", c.id);
         const snap = await tx.get(ref);
         tx.update(ref, { saldo: Math.max(0, (snap.data().saldo || 0) - monto) });
