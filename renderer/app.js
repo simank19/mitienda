@@ -109,6 +109,12 @@ function activar(indice) {
   botonesModulo.forEach((b, i) => b.classList.toggle("activo", i === indice));
   vista.innerHTML = "";
   modulo.render(vista);
+  // Con teclado: al abrir una pantalla, el cursor queda en su primer campo (o botón).
+  setTimeout(() => {
+    if (document.querySelector("dialog[open]") || vista.contains(document.activeElement)) return;
+    const prim = enfocables(vista).find((el) => el.matches("input:not([type=checkbox]):not([type=radio]), textarea")) || enfocables(vista)[0];
+    prim?.focus();
+  }, 60);
 }
 
 // Barra principal como en Eleventa; el resto de pantallas va en el menú "Más".
@@ -269,23 +275,67 @@ document.addEventListener("keydown", (e) => {
     if (dd) { e.preventDefault(); dd.previousElementSibling?.click?.(); setTimeout(() => enfocables(dd)[0]?.focus(), 0); }
     return;
   }
-  if (!/^Arrow(Left|Right|Up|Down)$/.test(e.key)) return;
+  if (!/^(Arrow(Left|Right|Up|Down)|PageUp|PageDown)$/.test(e.key)) return;
   if (!t || t === document.body) {
     // Nada seleccionado: la flecha pone el foco en el primer elemento de la pantalla.
     const primero = enfocables(document.querySelector("dialog[open]") || document.getElementById("vista") || document.body)[0];
     if (primero) { e.preventDefault(); primero.focus(); }
     return;
   }
+  if (t.dataset?.flechas === "propias") return; // la pantalla maneja sus flechas (p. ej. el código en Ventas)
   const tag = t.tagName;
-  if (tag === "TEXTAREA" || tag === "SELECT") return;
-  if (tag === "INPUT" && !["checkbox", "radio", "button", "submit"].includes(t.type)) return;
+  const vertical = /Up|Down/.test(e.key);
+  if (tag === "TEXTAREA") return;
+  if (tag === "SELECT" && vertical && !e.key.startsWith("Page")) return; // ↑ ↓ eligen la opción
+  // En campos de texto ← → mueven el cursor dentro del texto; ↑ ↓ pasan al campo de arriba/abajo.
+  if (tag === "INPUT" && !["checkbox", "radio", "button", "submit"].includes(t.type) && !vertical) return;
   const raiz = t.closest("dialog[open]") || document.body;
-  const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";
-  const paso = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
-  if (horizontal) {
+  const paso = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "PageDown" ? 10 : e.key === "PageUp" ? -10 : -1;
+  // Tablas: ↑ ↓ van a la misma columna de la fila de arriba/abajo; ← → recorren los botones de la fila.
+  const celda = t.closest("td");
+  const fila = celda?.closest("tr");
+  if (fila && fila.closest("tbody")) {
+    const filas = [...fila.parentElement.children].filter((r) => enfocables(r).length);
+    const i = filas.indexOf(fila);
+    if (vertical) {
+      const col = enfocables(fila).indexOf(t);
+      const otra = filas[Math.max(0, Math.min(filas.length - 1, i + paso))];
+      if (otra && otra !== fila) {
+        const dest = enfocables(otra)[Math.min(col, enfocables(otra).length - 1)];
+        e.preventDefault(); dest.focus(); dest.scrollIntoView({ block: "nearest" });
+        return;
+      }
+    } else if (moverFoco(enfocables(fila), t, paso)) { e.preventDefault(); return; }
+  }
+  if (!vertical) {
     // Grupo: el contenedor más cercano que tenga varios botones.
     let g = t.parentElement;
     while (g && g !== raiz && enfocables(g).length < 2) g = g.parentElement;
     if (g && moverFoco(enfocables(g), t, paso)) e.preventDefault();
-  } else if (moverFoco(enfocables(raiz), t, paso)) e.preventDefault();
+    return;
+  }
+  const l = enfocables(raiz);
+  const i = l.indexOf(t);
+  if (i < 0) return;
+  const dest = l[Math.max(0, Math.min(l.length - 1, i + paso))];
+  if (dest && dest !== t) { e.preventDefault(); dest.focus(); dest.scrollIntoView?.({ block: "nearest" }); if (dest.select && dest.tagName === "INPUT" && dest.type !== "checkbox") dest.select(); }
 });
+
+// Cuando una pantalla se vuelve a dibujar (por ejemplo al cambiar existencias), el elemento con el foco
+// desaparece y el teclado quedaba «perdido». Se devuelve el foco al equivalente nuevo (mismo id, mismos datos o misma posición).
+let ultimoFoco = null;
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!(el instanceof HTMLElement) || el === document.body) return;
+  const datos = [...el.attributes].filter((a) => a.name.startsWith("data-") || a.name === "name").map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
+  const raiz = el.closest("dialog[open]") || vista;
+  ultimoFoco = { el, id: el.id, sel: el.tagName.toLowerCase() + datos, idx: raiz.contains(el) ? enfocables(raiz).indexOf(el) : -1, raiz };
+});
+new MutationObserver(() => {
+  const f = ultimoFoco;
+  if (!f || f.el.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+  const raiz = f.raiz.isConnected ? f.raiz : vista;
+  const nuevo = (f.id && document.getElementById(f.id)) || (f.sel.includes("[") && raiz.querySelector(f.sel))
+    || (f.idx >= 0 && enfocables(raiz)[Math.min(f.idx, enfocables(raiz).length - 1)]);
+  if (nuevo && nuevo.isConnected) { nuevo.focus({ preventScroll: true }); ultimoFoco = { ...f, el: nuevo }; }
+}).observe(document.body, { childList: true, subtree: true });

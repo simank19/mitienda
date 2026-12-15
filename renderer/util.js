@@ -1,7 +1,27 @@
 // Símbolo de moneda configurable en Configuración (por defecto $).
+const NF = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 }); // crear el formateador es lento: uno solo
 export function formatoCOP(valor) {
   const simbolo = window.__config?.simboloMoneda ?? "$";
-  return simbolo + new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 }).format(Number(valor) || 0);
+  return simbolo + NF.format(Number(valor) || 0);
+}
+
+// Tablas largas (9.000+ productos): solo se dibujan las primeras filas y un botón «Ver más».
+// Dibujar todo en cada cambio de existencias era lo que ponía lenta la PC.
+export function pintarFilas(tbody, lista, fila, vacio, columnas) {
+  const lim = Number(tbody.dataset.limite || 150);
+  const parte = lista.length > lim ? lista.slice(0, lim) : lista;
+  tbody.innerHTML = (parte.map(fila).join("") || (vacio ? `<tr><td colspan="${columnas}">${vacio}</td></tr>` : ""))
+    + (lista.length > lim ? `<tr class="ver-mas"><td colspan="${columnas}" style="text-align:center;color:var(--suave)">Mostrando ${lim} de ${lista.length.toLocaleString("es-CO")} · escribe en la búsqueda para encontrar más rápido
+      <button class="btn sec" data-ver-mas style="margin-left:8px">Ver ${Math.min(300, lista.length - lim)} más</button></td></tr>` : "");
+  if (!tbody._verMas) {
+    tbody._verMas = true;
+    tbody.addEventListener("click", (e) => {
+      if (!e.target.closest("[data-ver-mas]")) return;
+      e.stopPropagation();
+      tbody.dataset.limite = String(Number(tbody.dataset.limite || 150) + 300);
+      tbody.dispatchEvent(new CustomEvent("repintar"));
+    }, true);
+  }
 }
 
 export function hoyISO(d = new Date()) {

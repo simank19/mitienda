@@ -37,7 +37,7 @@ export function renderVentas(vista) {
       <div class="venta-titulo"><span id="tituloTicket">VENTA - Ticket 1</span></div>
       <div class="venta-entrada">
         <label>Código del Producto:</label>
-        <input id="codigo" placeholder="Escanea o escribe el código" autofocus />
+        <input id="codigo" placeholder="Escanea o escribe el código" autofocus data-flechas="propias" />
         <input id="cant" type="number" min="1" step="1" value="1" title="Cantidad" />
         <button class="btn sec" id="btnAgregar">ENTER · Agregar producto</button>
       </div>

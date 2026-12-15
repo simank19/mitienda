@@ -1,6 +1,6 @@
 import { collection, onSnapshot, query, where, getDocs, doc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase.js";
-import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
+import { formatoCOP, hoyISO, fechaHoraTexto, pintarFilas } from "../util.js";
 import { gananciaUnitaria, margenPorcentaje } from "../costos.js";
 import { abrirAgregar, abrirAjuste, registrarMovimiento } from "./movimientos.js";
 import { ORDENES, ordenar } from "../ordenProductos.js";
@@ -118,15 +118,15 @@ export function renderInventario(vista) {
       const t = q.value.trim().toLowerCase();
       const lista = productos.filter((p) => p.activo !== false &&
         (!t || (p.codigo || "").toLowerCase().includes(t) || (p.descripcion || "").toLowerCase().includes(t)));
-      tb.innerHTML = ordenar(lista, panel.querySelector("#orden").value).map((p) => `<tr>
+      pintarFilas(tb, ordenar(lista, panel.querySelector("#orden").value), (p) => `<tr>
         <td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
         <td class="num">${p.existencia ?? 0}</td><td class="num">${formatoCOP(p.precio)}</td>
         <td class="num">${formatoCOP(p.costo)}</td>
         <td><button class="btn sec" data-id="${p.id}">${boton}</button></td>
-        <td><button class="btn peligro" data-borrar="${p.id}">Eliminar</button></td></tr>`).join("")
-        || `<tr><td colspan="7">Sin productos</td></tr>`;
+        <td><button class="btn peligro" data-borrar="${p.id}">Eliminar</button></td></tr>`, "Sin productos", 7);
     };
-    q.addEventListener("input", pintar);
+    tb.addEventListener("repintar", () => pintar());
+    q.addEventListener("input", () => { tb.dataset.limite = ""; pintar(); });
     panel.querySelector("#orden").addEventListener("change", pintar);
     tb.addEventListener("click", async (e) => {
       const borrar = e.target.closest("button[data-borrar]");
@@ -158,13 +158,14 @@ export function renderInventario(vista) {
     const tb = panel.querySelector("#tb");
     refrescar = () => {
       const bajos = productos.filter((p) => p.activo !== false && (p.existencia || 0) <= (p.minimo ?? 3));
-      tb.innerHTML = bajos.map((p) => {
+      pintarFilas(tb, bajos, (p) => {
         const minimo = p.minimo ?? 3;
         return `<tr><td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
           <td class="num">${p.existencia ?? 0}</td><td class="num">${minimo}</td>
           <td class="num alerta">${Math.max(0, minimo - (p.existencia || 0))}</td></tr>`;
-      }).join("") || `<tr><td colspan="5">Ningún producto está bajo el mínimo.</td></tr>`;
+      }, "Ningún producto está bajo el mínimo.", 5);
     };
+    tb.addEventListener("repintar", () => refrescar());
     refrescar();
   }
 
@@ -191,15 +192,16 @@ export function renderInventario(vista) {
         <div class="card metrica"><div>Valor a precio de venta</div><div class="valor">${formatoCOP(valorVenta)}</div></div>
         <div class="card metrica"><div>Ganancia potencial</div><div class="valor">${formatoCOP(ganancia)}</div><div>Margen ${margen.toFixed(1)}%</div></div>
         <div class="card metrica"><div>Productos</div><div class="valor">${activos.length}</div></div>`;
-      panel.querySelector("#tb").innerHTML = activos.map((p) => {
+      pintarFilas(panel.querySelector("#tb"), activos, (p) => {
         const vc = (p.costo || 0) * (p.existencia || 0);
         const vv = (p.precio || 0) * (p.existencia || 0);
         return `<tr><td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
           <td class="num">${formatoCOP(p.costo)}</td><td class="num">${formatoCOP(p.precio)}</td>
           <td class="num">${p.existencia ?? 0}</td><td class="num">${formatoCOP(vc)}</td>
           <td class="num">${formatoCOP(vv)}</td><td class="num">${formatoCOP(vv - vc)} (${margenPorcentaje(p.precio, p.costo).toFixed(1)}%)</td></tr>`;
-      }).join("");
+      }, "", 8);
     };
+    panel.querySelector("#tb").addEventListener("repintar", () => refrescar());
     refrescar();
   }
 

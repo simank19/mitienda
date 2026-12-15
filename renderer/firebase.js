@@ -3,7 +3,7 @@ import { getAuth, signInAnonymously } from "firebase/auth";
 import {
   initializeFirestore,
   persistentLocalCache,
-  persistentMultipleTabManager,
+  persistentSingleTabManager,
 } from "firebase/firestore";
 
 // Configuración web del proyecto Firebase "mitienda" (no es secreta).
@@ -24,7 +24,8 @@ export const firebaseApp = initializeApp(firebaseConfig);
 // Firestore con caché local persistente: la app funciona sin internet
 // y sincroniza cuando vuelve la conexión.
 export const db = initializeFirestore(firebaseApp, {
-  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+  // Una sola ventana: el modo de una pestaña es más rápido que el de varias.
+  localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({ forceOwnership: true }) }),
 });
 
 // Cada equipo (PC o celular) inicia una sesión anónima. Las reglas de Firestore

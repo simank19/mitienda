@@ -3,7 +3,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebase.js";
 import { TIPOS_PROMO, promoVigente, reglaPromo } from "../promos.js";
-import { formatoCOP, hoyISO, fechaHoraTexto, sumarDias } from "../util.js";
+import { formatoCOP, hoyISO, fechaHoraTexto, sumarDias, pintarFilas } from "../util.js";
 import { costoPromedio, gananciaUnitaria, margenPorcentaje, redondear2 } from "../costos.js";
 import { exportarInventario, importarInventarioDesdeArchivo } from "./excel.js";
 import { registrarMovimiento, abrirAgregar, abrirAjuste } from "./movimientos.js";
@@ -85,8 +85,9 @@ export function renderProductos(vista) {
   window.__unsubVista?.();
   window.__unsubVista = unsub;
 
-  buscar.addEventListener("input", pintar);
-  verPapelera.addEventListener("change", pintar);
+  buscar.addEventListener("input", () => { tbody.dataset.limite = ""; pintar(); });
+  verPapelera.addEventListener("change", () => { tbody.dataset.limite = ""; pintar(); });
+  tbody.addEventListener("repintar", () => pintar());
 
   // Vista previa de ganancia mientras se escribe el alta.
   // Ganancia % y costo calculan el precio de venta; el precio también puede escribirse a mano.
@@ -111,7 +112,7 @@ export function renderProductos(vista) {
       if ((p.activo === false) !== mostrarPapelera) return false;
       return !t || (p.codigo || "").toLowerCase().includes(t) || (p.descripcion || "").toLowerCase().includes(t);
     });
-    tbody.innerHTML = lista.map((p) => {
+    pintarFilas(tbody, lista, (p) => {
       let badge = "";
       if (p.perecedero && p.vencimiento) {
         if (p.vencimiento < hoy && p.existencia > 0) badge = `<span class="badge vencido">VENCIDO</span>`;
@@ -138,7 +139,7 @@ export function renderProductos(vista) {
         <td>${esc(p.ingresoTexto || p.fechaIngreso || "")}</td>
         <td class="fila-acciones">${acciones}</td>
       </tr>`;
-    }).join("") || `<tr><td colspan="12">Sin productos</td></tr>`;
+    }, "Sin productos", 12);
   }
 
   // ---- Catálogo imprimible, ventas por periodo, y atajos a promociones y departamentos ----
