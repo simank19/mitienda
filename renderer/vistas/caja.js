@@ -1,9 +1,11 @@
 import * as XLSX from "xlsx";
-import { addDoc, collection, doc, getDocs, query, where, runTransaction, serverTimestamp } from "firebase/firestore";
+import { addDoc, collection, doc, getDocs, query, where, runTransaction, serverTimestamp, writeBatch } from "firebase/firestore";
+import { modoLocal } from "../nube.js";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto, porcionesPago, etiquetaPago } from "../util.js";
 
 
+const esAdmin = () => !window.__cajero || window.__cajero.rol === "admin";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // F7 Entradas y F8 Salidas de efectivo: quedan en la colección caja_movimientos y entran al corte.
@@ -61,6 +63,7 @@ export function abrirHistorial(imprimir) {
       </table></div>
       <p id="resumen" style="color:var(--suave)"></p>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+        ${esAdmin() ? `<button class="btn peligro" id="borrarPrueba" type="button" style="margin-right:auto" hidden></button>` : ""}
         <button class="btn sec" id="cerrar" type="button">Cerrar ventana</button>
       </div>
     </div>`;
@@ -95,10 +98,45 @@ export function abrirHistorial(imprimir) {
       <td>${porcionesPago(v).map((p) => esc(etiquetaPago(p))).join(" + ")}</td>
       <td class="num">${formatoCOP(v.total)}</td>
       <td class="fila-acciones"><button class="btn sec" data-p="${v.id}">Reimprimir</button>
-        ${v.devuelta ? `<span class="badge vencido">DEVUELTA</span>` : `<button class="btn peligro" data-d="${v.id}">Devolver</button>`}</td></tr>`).join("")
+        ${v.devuelta ? `<span class="badge vencido">DEVUELTA</span>` : `<button class="btn peligro" data-d="${v.id}">Devolver</button>`}
+        ${esAdmin() && v.origen !== "eleventa" ? `<button class="btn sec" data-b="${v.id}" title="Borra el ticket sin tocar el inventario">Borrar</button>` : ""}</td></tr>`).join("")
       || `<tr><td colspan="7">Sin ventas con estos filtros</td></tr>`;
     dlg.querySelector("#resumen").textContent = `${lista.length} venta(s) · ${formatoCOP(lista.reduce((s, v) => s + (v.total || 0), 0))}`;
+    const bp = dlg.querySelector("#borrarPrueba");
+    if (bp) {
+      const prueba = ventas.filter((v) => v.origen !== "eleventa");
+      const hayEleventa = ventas.some((v) => v.origen === "eleventa");
+      bp.hidden = !(prueba.length && hayEleventa);
+      if (!bp.dataset.confirmar) bp.textContent = `Borrar las ${prueba.length} ventas de prueba de este día (${formatoCOP(prueba.reduce((s, v) => s + (v.total || 0), 0))})`;
+    }
   }
+
+  // Borra tickets (las ventas de prueba hechas en mitienda). No toca el inventario: las existencias
+  // ya vienen corregidas del respaldo de Eleventa. Dos clics: confirm() no se muestra bien en la app.
+  async function borrarVentas(ids, boton, texto) {
+    if (boton.dataset.confirmar !== "1") {
+      boton.dataset.confirmar = "1";
+      boton.textContent = texto;
+      setTimeout(() => { if (boton.isConnected) { delete boton.dataset.confirmar; pintar(); } }, 5000);
+      return;
+    }
+    delete boton.dataset.confirmar;
+    for (let i = 0; i < ids.length; i += 400) {
+      const b = writeBatch(db);
+      ids.slice(i, i + 400).forEach((id) => b.delete(doc(db, "ventas", id)));
+      if (modoLocal() || !navigator.onLine) b.commit().catch(() => {}); else await b.commit();
+    }
+    ventas = ventas.filter((v) => !ids.includes(v.id));
+    pintar();
+  }
+  dlg.querySelector("#borrarPrueba")?.addEventListener("click", (e) => {
+    const ids = ventas.filter((v) => v.origen !== "eleventa").map((v) => v.id);
+    borrarVentas(ids, e.currentTarget, `¿Seguro? Pulsa otra vez para borrar ${ids.length} tickets`);
+  });
+  tb.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-b]");
+    if (b) borrarVentas([b.dataset.b], b, "¿Borrar?");
+  });
 
   q.addEventListener("input", pintar);
   cajero.addEventListener("change", pintar);
