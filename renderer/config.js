@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, getDocsFromCache, onSnapshot } from "firebase/firestore";
+import { collection, doc, getDocs, getDocsFromCache, onSnapshot } from "./firestore.js";
 import { db } from "./firebase.js";
 import { hoyISO } from "./util.js";
 

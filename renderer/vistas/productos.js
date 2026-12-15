@@ -1,6 +1,6 @@
 import {
   collection, addDoc, doc, updateDoc, deleteDoc, getDocs, onSnapshot, query, orderBy, where, serverTimestamp,
-} from "firebase/firestore";
+} from "../firestore.js";
 import { db } from "../firebase.js";
 import { TIPOS_PROMO, promoVigente, reglaPromo } from "../promos.js";
 import { formatoCOP, hoyISO, fechaHoraTexto, sumarDias, pintarFilas } from "../util.js";

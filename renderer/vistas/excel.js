@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { getDocs, collection, query, orderBy } from "firebase/firestore";
+import { getDocs, collection, query, orderBy } from "../firestore.js";
 import { db } from "../firebase.js";
 import { hoyISO } from "../util.js";
 

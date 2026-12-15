@@ -1,4 +1,4 @@
-import { collection, addDoc, deleteDoc, doc, onSnapshot, query, where, getDocs, serverTimestamp } from "firebase/firestore";
+import { collection, addDoc, deleteDoc, doc, onSnapshot, query, where, getDocs, serverTimestamp } from "../firestore.js";
 import { db } from "../firebase.js";
 import { formatoCOP, fechaHoraTexto } from "../util.js";
 

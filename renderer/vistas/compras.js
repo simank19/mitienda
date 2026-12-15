@@ -1,7 +1,7 @@
 import { transaccion } from "../tx.js";
 import {
   collection, doc, onSnapshot, query, where, serverTimestamp, addDoc,
-} from "firebase/firestore";
+} from "../firestore.js";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 import { costoPromedio, redondear2 } from "../costos.js";

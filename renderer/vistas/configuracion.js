@@ -1,4 +1,4 @@
-import { addDoc, collection, doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { addDoc, collection, doc, onSnapshot, serverTimestamp, setDoc } from "../firestore.js";
 import { db } from "../firebase.js";
 import { fechaHoraTexto, hoyISO } from "../util.js";
 import { importarInventarioDesdeArchivo } from "./excel.js";

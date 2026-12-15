@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, serverTimestamp } from "./firestore.js";
 import { db } from "./firebase.js";
 
 // Las contraseñas no se guardan en claro: se guarda un hash SHA-256 con sal aleatoria.

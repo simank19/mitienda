@@ -1,5 +1,5 @@
 import { cfgNube, subirAhora } from "./nube.js";
-import { collection, getDocs, getDocsFromCache } from "firebase/firestore";
+import { collection, getDocs, getDocsFromCache } from "./firestore.js";
 import { db } from "./firebase.js";
 import { hoyISO } from "./util.js";
 

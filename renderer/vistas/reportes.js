@@ -1,4 +1,4 @@
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, getDocs, query, where } from "../firestore.js";
 import Chart from "chart.js/auto";
 import { db } from "../firebase.js";
 import { porcionesPago, etiquetaPago, formatoCOP, hoyISO, rangoPeriodo } from "../util.js";

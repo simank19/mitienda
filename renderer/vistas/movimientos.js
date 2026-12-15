@@ -1,5 +1,5 @@
 import { transaccion } from "../tx.js";
-import { collection, addDoc, doc, serverTimestamp } from "firebase/firestore";
+import { collection, addDoc, doc, serverTimestamp } from "../firestore.js";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 import { costoPromedio, gananciaUnitaria, margenPorcentaje, redondear2 } from "../costos.js";

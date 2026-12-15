@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from "../firestore.js";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, porcionesPago, etiquetaPago } from "../util.js";
 import { htmlTicket } from "../ticket.js";

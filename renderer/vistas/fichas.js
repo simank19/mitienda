@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc } from "../firestore.js";
 import { db } from "../firebase.js";
 
 // Módulos que se pueden ocultar o dar a cada cajero.

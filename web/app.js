@@ -421,7 +421,12 @@ function ventasDelDia() {
   const dlg = document.createElement("div");
   dlg.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:flex-end;justify-content:center";
   dlg.innerHTML = `<div style="background:var(--panel);border:1px solid var(--borde);border-radius:16px 16px 0 0;width:100%;max-width:560px;max-height:85vh;overflow:auto;padding:14px">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1;font-size:17px">Ventas de hoy</b><button class="btn sec" id="cerrarV">Cerrar</button></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1;font-size:17px">Ventas</b><button class="btn sec" id="cerrarV">Cerrar</button></div>
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
+      <button class="btn sec" id="diaAnt" style="padding:8px 12px">◀</button>
+      <input type="date" id="diaV" value="${hoy()}" max="${hoy()}" style="flex:1;margin:0" />
+      <button class="btn sec" id="diaSig" style="padding:8px 12px">▶</button>
+    </div>
     <label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--suave);margin-bottom:8px"><input type="checkbox" id="soloCaja" checked style="width:auto"> Solo las de este celular</label>
     <div id="listaV"><p class="vacio">Cargando…</p></div></div>`;
   document.body.appendChild(dlg);
@@ -452,7 +457,7 @@ function ventasDelDia() {
       <div class="item" style="display:block;${v.devuelta ? "opacity:.55" : ""}">
         <div style="display:flex;align-items:center;gap:8px">
           <b style="flex:1">Ticket ${v.ticket ? esc(String(v.ticket)) : "#" + v.id.slice(0, 6)}</b>
-          <span style="color:var(--suave);font-size:13px">${esc(hora(v))}</span>
+          <span style="color:var(--suave);font-size:13px">${esc(String(v.dia || "").split("-").reverse().join("/"))} · ${esc(hora(v))}</span>
         </div>
         <div style="border-top:1px dashed var(--borde);border-bottom:1px dashed var(--borde);margin:6px 0;padding:4px 0;font-size:13px">
           ${(v.items || []).map((it) => `<div style="display:flex;gap:6px"><span style="flex:1">${it.cantidad}× ${esc(it.descripcion)}</span><span>${formato(it.importe ?? it.precio * it.cantidad)}</span></div>`).join("")}
@@ -463,7 +468,7 @@ function ventasDelDia() {
           ${v.enEspera ? `<small style="color:var(--alerta)">EN ESPERA</small>` : ""}
           ${v.devuelta ? `<small style="color:var(--alerta)">DEVUELTA</small>` : `<button class="btn sec" data-dev="${v.id}" style="padding:6px 10px;font-size:13px">Devolver</button>`}
         </div>
-      </div>`).join("") || `<p class="vacio">Sin ventas hoy${solo ? " en este celular" : ""}.</p>`;
+      </div>`).join("") || `<p class="vacio">Sin ventas este día${solo ? " en este celular" : ""}.</p>`;
     dlg.querySelectorAll("[data-dev]").forEach((b) => b.onclick = async () => {
       try {
         b.disabled = true;
@@ -485,17 +490,31 @@ function ventasDelDia() {
     });
   };
   dlg.querySelector("#soloCaja").onchange = pintarV;
+  // Ventas de cualquier día: con la fecha o con ◀ ▶
+  const diaV = dlg.querySelector("#diaV");
+  const mover = (n) => { const d = new Date(diaV.value + "T12:00:00"); d.setDate(d.getDate() + n); const iso = d.toISOString().slice(0, 10); if (iso <= hoy()) { diaV.value = iso; diaV.onchange(); } };
+  dlg.querySelector("#diaAnt").onclick = () => mover(-1);
+  dlg.querySelector("#diaSig").onclick = () => mover(1);
   if (lan) {
     const cargarLAN = async () => {
-      const espera = cola.map((v) => ({ ...v, cajaId, enEspera: true }));
-      try { const r = await pedirPC("ventas-dia", { dia: hoy() }); ventas = [...espera, ...(r.ventas || [])]; }
+      const dia = diaV.value || hoy();
+      const espera = cola.filter((v) => v.dia === dia).map((v) => ({ ...v, cajaId, enEspera: true }));
+      dlg.querySelector(".alerta")?.remove();
+      try { const r = await pedirPC("ventas-dia", { dia }); ventas = [...espera, ...(r.ventas || [])]; }
       catch { ventas = espera; dlg.querySelector("#listaV").insertAdjacentHTML("beforebegin", `<p class="alerta" style="margin:0 0 8px">Sin conexión con la PC: solo se ven las ventas en espera de este celular.</p>`); }
       pintarV();
     };
     desVentas = () => {};
+    diaV.onchange = cargarLAN;
     cargarLAN();
     dlg._recargar = cargarLAN;
     return;
   }
-  desVentas = onSnapshot(query(collection(db, "ventas"), where("dia", "==", hoy())), (s) => { ventas = s.docs.map((d) => ({ id: d.id, ...d.data() })); pintarV(); });
+  const escuchar = () => {
+    desVentas?.();
+    dlg.querySelector("#listaV").innerHTML = `<p class="vacio">Cargando…</p>`;
+    desVentas = onSnapshot(query(collection(db, "ventas"), where("dia", "==", diaV.value || hoy())), (s) => { ventas = s.docs.map((d) => ({ id: d.id, ...d.data() })); pintarV(); });
+  };
+  diaV.onchange = escuchar;
+  escuchar();
 }

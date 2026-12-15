@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { addDoc, collection, doc, getDocs, query, where, runTransaction, serverTimestamp, writeBatch } from "firebase/firestore";
+import { addDoc, collection, doc, getDocs, query, where, runTransaction, serverTimestamp, writeBatch } from "../firestore.js";
 import { modoLocal } from "../nube.js";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto, porcionesPago, etiquetaPago } from "../util.js";

@@ -1,4 +1,4 @@
-import { collection, doc, setDoc, serverTimestamp } from "firebase/firestore";
+import { collection, doc, setDoc, serverTimestamp } from "./firestore.js";
 import { db } from "./firebase.js";
 import { fechaHoraTexto, hoyISO } from "./util.js";
 

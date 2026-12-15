@@ -14,7 +14,7 @@ import { pedirEfectivoInicial } from "./turno.js";
 import { sesionLista, db } from "./firebase.js";
 import { iniciarLAN } from "./lan.js";
 import { alCambiarNube, cfgNube, guardarCfgNube, iniciarNube, subirAhora } from "./nube.js";
-import { collection, onSnapshot } from "firebase/firestore";
+import { collection, onSnapshot } from "./firestore.js";
 import { respaldoAntesDeSalir } from "./respaldo.js";
 
 // Teclas como en el punto de venta de referencia: F1 a F4 para las pantallas principales;

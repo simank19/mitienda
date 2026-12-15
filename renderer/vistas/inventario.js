@@ -1,4 +1,4 @@
-import { collection, onSnapshot, query, where, getDocs, doc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { collection, onSnapshot, query, where, getDocs, doc, updateDoc, serverTimestamp, increment } from "../firestore.js";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto, pintarFilas } from "../util.js";
 import { gananciaUnitaria, margenPorcentaje } from "../costos.js";
@@ -54,11 +54,16 @@ export function renderInventario(vista) {
   });
 
   // Mantiene el foco en la casilla de escaneo cuando no se está escribiendo en otro campo.
+  // Solo después de un clic (no al moverse con el teclado), así ↑ ↓ y Tab ya no regresan al código de barras.
+  let porMouse = false;
+  const marcarMouse = () => { porMouse = true; setTimeout(() => (porMouse = false), 400); };
+  vista.addEventListener("pointerdown", marcarMouse, true);
   const volverAlEscaner = () => setTimeout(() => {
     const el = document.activeElement;
-    if (!vista.isConnected || document.querySelector("dialog[open]")) return;
+    if (!vista.contains(escInv) || document.querySelector("dialog[open]")) return;
+    if (!porMouse && el && el !== document.body) return;
     if (el && el !== document.body && !vista.contains(el)) return;
-    if (el && ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName) && el !== escInv) return;
+    if (el && ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(el.tagName) && el !== escInv) return;
     escInv.focus();
   }, 0);
   vista.addEventListener("focusout", volverAlEscaner);
@@ -79,7 +84,7 @@ export function renderInventario(vista) {
     refrescar();
   });
   window.__unsubVista?.();
-  window.__unsubVista = () => { unsubProd(); unsubMovs?.(); };
+  window.__unsubVista = () => { unsubProd(); unsubMovs?.(); vista.removeEventListener("focusout", volverAlEscaner); vista.removeEventListener("pointerdown", marcarMouse, true); };
 
   function activar(id) {
     [...subtabs.children].forEach((b) => b.classList.toggle("activo", b.dataset.s === id));
@@ -100,6 +105,8 @@ export function renderInventario(vista) {
 
   // ---- Agregar / Ajustes: lista con búsqueda y botón por producto ----
   function panelLista(titulo, boton, accion) {
+    // En «Agregar inventario»: escribe la cantidad en la fila y Enter, sin abrir la ventana.
+    const rapido = boton === "Agregar";
     panel.innerHTML = `
       <div class="card">
         <h3 style="margin-top:0">${titulo}</h3>
@@ -108,7 +115,7 @@ export function renderInventario(vista) {
           <select id="orden">${ORDENES.map((o) => `<option value="${o.id}">${o.texto}</option>`).join("")}</select>
         </div>
         <div style="overflow:auto;margin-top:10px"><table>
-          <thead><tr><th>Código</th><th>Descripción</th><th class="num">Existencia</th><th class="num">Precio</th><th class="num">Precio de compra</th><th></th><th></th></tr></thead>
+          <thead><tr><th>Código</th><th>Descripción</th><th class="num">Existencia</th><th class="num">Precio</th><th class="num">Precio de compra</th>${rapido ? `<th>Cantidad + Enter</th>` : ""}<th></th><th></th></tr></thead>
           <tbody id="tb"></tbody>
         </table></div>
       </div>`;
@@ -122,10 +129,27 @@ export function renderInventario(vista) {
         <td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td>
         <td class="num">${p.existencia ?? 0}</td><td class="num">${formatoCOP(p.precio)}</td>
         <td class="num">${formatoCOP(p.costo)}</td>
+        ${rapido ? `<td><input type="number" min="1" step="1" data-cant="${p.id}" placeholder="0" style="width:90px" /></td>` : ""}
         <td><button class="btn sec" data-id="${p.id}">${boton}</button></td>
-        <td><button class="btn peligro" data-borrar="${p.id}">Eliminar</button></td></tr>`, "Sin productos", 7);
+        <td><button class="btn peligro" data-borrar="${p.id}">Eliminar</button></td></tr>`, "Sin productos", rapido ? 8 : 7);
     };
     tb.addEventListener("repintar", () => pintar());
+    tb.addEventListener("keydown", async (e) => {
+      const inp = e.target.closest("input[data-cant]");
+      if (!inp || e.key !== "Enter") return;
+      e.preventDefault();
+      const cant = Math.round(Number(inp.value) || 0);
+      const p = productos.find((x) => x.id === inp.dataset.cant);
+      if (!p || cant <= 0) return;
+      const ant = p.existencia || 0;
+      inp.value = "";
+      inp.placeholder = `+${cant} ✓`;
+      await updateDoc(doc(db, "productos", p.id), { existencia: increment(cant), modificado: serverTimestamp() });
+      await registrarMovimiento(p.id, {
+        tipo: "entrada", cantidad: cant, sentido: "+", existenciaAnterior: ant, existenciaResultante: ant + cant,
+        costoUnitario: p.costo || 0, costoPromedio: p.costo || 0, precioVenta: p.precio || 0, motivo: "Agregar inventario (rápido)",
+      });
+    });
     q.addEventListener("input", () => { tb.dataset.limite = ""; pintar(); });
     panel.querySelector("#orden").addEventListener("change", pintar);
     tb.addEventListener("click", async (e) => {

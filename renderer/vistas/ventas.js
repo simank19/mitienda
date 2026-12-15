@@ -1,6 +1,6 @@
 import {
   collection, doc, onSnapshot, query, where, runTransaction, serverTimestamp, setDoc, writeBatch, increment,
-} from "firebase/firestore";
+} from "../firestore.js";
 import QRCode from "qrcode";
 import { db, WEB_URL } from "../firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
@@ -154,15 +154,22 @@ export function renderVentas(vista) {
     av.querySelector("#cerrarAvisoCel").addEventListener("click", () => { av.hidden = true; });
   }
   window.__unsubVista?.();
-  window.__unsubVista = () => unsubs.forEach((u) => u());
+  // Al salir de Ventas se quitan las teclas y el foco automático. Antes se quedaban puestos y cada visita
+  // a Ventas los sumaba otra vez: por eso «+» sumaba 2, 3 o 4 y F10 abría la búsqueda repetida.
+  window.__unsubVista = () => {
+    unsubs.forEach((u) => u());
+    document.removeEventListener("keydown", onKey);
+    vista.removeEventListener("focusout", volverAlCodigo);
+    vista.removeEventListener("pointerdown", marcarMouse, true);
+  };
   // F11: mayoreo. F12: cobra e imprime el ticket (lo maneja app.js).
   window.__cobrar = (conTicket) => {
     if (!conTicket && car().length) abrirCajon();
     cobrar(conTicket);
   };
 
-  const onKey = (e) => {
-    if (!vista.isConnected) { document.removeEventListener("keydown", onKey); return; }
+  function onKey(e) {
+    if (!vista.contains(codigo)) { document.removeEventListener("keydown", onKey); return; }
     // F12 cobra (lo maneja app.js); aquí las demás teclas de la venta.
     if (e.key === "F5") { e.preventDefault(); cambiarTicket(); }
     else if (e.key === "F11") { e.preventDefault(); toggleMayoreo(); }
@@ -185,7 +192,7 @@ export function renderVentas(vista) {
     else if (e.key === "Delete" && document.activeElement === codigo && !codigo.value && seleccion >= 0) { e.preventDefault(); eliminarSeleccion(); }
     else if (e.key === "+" && !document.querySelector("dialog[open]")) { e.preventDefault(); sumarUnidad(1); }
     else if (e.key === "-" && !document.querySelector("dialog[open]") && (document.activeElement !== codigo || !codigo.value)) { e.preventDefault(); sumarUnidad(-1); }
-  };
+  }
 
   // Tecla + (o -): suma o resta una unidad al artículo seleccionado, o al último escaneado.
   function sumarUnidad(d) {
@@ -253,13 +260,18 @@ export function renderVentas(vista) {
 
   // Lector de código de barras: el campo de código recupera el foco después de cualquier
   // clic dentro de la venta, salvo que haya una ventana abierta o se esté escribiendo en otro campo.
-  const volverAlCodigo = () => setTimeout(() => {
+  // Solo después de un clic: si te mueves con el teclado entre botones, el foco no se devuelve al código.
+  let porMouse = false;
+  function marcarMouse() { porMouse = true; setTimeout(() => (porMouse = false), 400); }
+  vista.addEventListener("pointerdown", marcarMouse, true);
+  function volverAlCodigo() { setTimeout(() => {
     const el = document.activeElement;
-    if (!vista.isConnected || document.querySelector("dialog[open]")) return;
+    if (!vista.contains(codigo) || document.querySelector("dialog[open]")) return;
+    if (!porMouse && el && el !== document.body) return;
     if (el && el !== document.body && !vista.contains(el)) return;
     if (el && ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName) && el !== codigo) return;
     codigo.focus();
-  }, 0);
+  }, 0); }
   vista.addEventListener("focusout", volverAlCodigo);
   codigo.focus();
 
@@ -355,6 +367,7 @@ export function renderVentas(vista) {
   // Ctrl+P «Producto común» e Ins «Varios»: vender algo que no está en el inventario (como en Eleventa).
   // Solo pide descripción, precio y cantidad; no descuenta existencias.
   function productoComun(desc0) {
+    if (document.querySelector("dialog[open]")) return;
     const dlg = document.createElement("dialog");
     dlg.innerHTML = `
       <form method="dialog" class="card" style="min-width:420px">
@@ -390,6 +403,7 @@ export function renderVentas(vista) {
   }
 
   function buscarProducto() {
+    if (document.querySelector("dialog[open]")) return; // nunca dos ventanas de búsqueda encima
     const dlg = document.createElement("dialog");
     dlg.innerHTML = `
       <form method="dialog" class="card" style="min-width:520px">
@@ -404,16 +418,30 @@ export function renderVentas(vista) {
     const pintarRes = () => {
       const t = q.value.trim().toLowerCase();
       const lista = productos.filter((p) => p.activo !== false && (!t || (p.descripcion || "").toLowerCase().includes(t) || (p.codigo || "").toLowerCase().includes(t))).slice(0, 50);
-      res.innerHTML = lista.map((p) => `<tr data-c="${esc(p.codigo || "")}" style="cursor:pointer"><td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td><td class="num">${formatoCOP(p.precio)}</td><td class="num">${p.existencia ?? 0}</td></tr>`).join("")
+      res.innerHTML = lista.map((p) => `<tr data-c="${esc(p.codigo || "")}" tabindex="0" style="cursor:pointer"><td>${esc(p.codigo || "")}</td><td>${esc(p.descripcion)}</td><td class="num">${formatoCOP(p.precio)}</td><td class="num">${p.existencia ?? 0}</td></tr>`).join("")
         || `<tr><td colspan="4">Sin resultados</td></tr>`;
     };
     q.addEventListener("input", pintarRes);
-    res.addEventListener("click", (e) => {
-      const tr = e.target.closest("tr[data-c]");
+    const elegir = (tr) => {
       if (!tr || !tr.dataset.c) return;
       dlg.close();
-      codigo.value = tr.dataset.c;
+      codigo.value = "";
       agregarPorCodigo(tr.dataset.c);
+      codigo.value = "";
+      codigo.focus();
+    };
+    res.addEventListener("click", (e) => elegir(e.target.closest("tr[data-c]")));
+    // Teclado: ↓ desde la búsqueda baja a los resultados, ↑ ↓ entre filas, Enter agrega el producto.
+    q.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); res.querySelector("tr[data-c]")?.focus(); }
+      else if (e.key === "Enter") { e.preventDefault(); const f = res.querySelectorAll("tr[data-c]"); if (f.length === 1 || (f.length && q.value.trim())) elegir(f[0]); }
+    });
+    res.addEventListener("keydown", (e) => {
+      const tr = e.target.closest("tr[data-c]");
+      if (!tr) return;
+      if (e.key === "Enter") { e.preventDefault(); elegir(tr); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); tr.nextElementSibling?.focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); (tr.previousElementSibling || q).focus(); }
     });
     dlg.addEventListener("close", () => dlg.remove());
     dlg.showModal();

@@ -1,5 +1,5 @@
 import Chart from "chart.js/auto";
-import { writeBatch, doc, serverTimestamp, Timestamp, collection, getDocs, getDocsFromCache, query, where } from "firebase/firestore";
+import { writeBatch, doc, serverTimestamp, Timestamp, collection, getDocs, getDocsFromCache, query, where } from "../firestore.js";
 import { modoLocal } from "../nube.js";
 import { db } from "../firebase.js";
 import { formatoCOP, hoyISO } from "../util.js";

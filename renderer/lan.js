@@ -1,8 +1,8 @@
 // Red local: le pasa al servidor de la PC los productos, promociones y cajas, y atiende lo que piden los celulares.
 // Todo se escribe en la copia local de la PC (Firestore en cola), así que se sube junto con lo de la PC en la noche.
 import {
-  collection, doc, getDocFromCache, getDocsFromCache, increment, onSnapshot, query, serverTimestamp, where, writeBatch,
-} from "firebase/firestore";
+  collection, doc, getDocFromCache, getDocs, getDocsFromCache, increment, onSnapshot, query, serverTimestamp, where, writeBatch,
+} from "./firestore.js";
 import { db } from "./firebase.js";
 import { tomarNumeroTicket } from "./contadores.js";
 import { devolverVenta } from "./devolucion.js";
@@ -30,7 +30,8 @@ export function iniciarLAN() {
     if (ruta === "ticket") return { n: await tomarNumeroTicket() };
     if (ruta === "venta") return guardarVenta(cuerpo, cajaId);
     if (ruta === "ventas-dia") {
-      const s = await getDocsFromCache(query(collection(db, "ventas"), where("dia", "==", cuerpo.dia || hoyISO()))).catch(() => null);
+      const q = query(collection(db, "ventas"), where("dia", "==", cuerpo.dia || hoyISO()));
+      const s = await getDocs(q).catch(() => getDocsFromCache(q).catch(() => null));
       return { ventas: (s?.docs || []).map((d) => plano({ id: d.id, ...d.data() })) };
     }
     if (ruta === "devolver") {

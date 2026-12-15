@@ -1,4 +1,4 @@
-import { collection, onSnapshot, query, where, addDoc, serverTimestamp } from "firebase/firestore";
+import { collection, onSnapshot, query, where, addDoc, serverTimestamp } from "../firestore.js";
 import { db } from "../firebase.js";
 import { porcionesPago, etiquetaPago, formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 
