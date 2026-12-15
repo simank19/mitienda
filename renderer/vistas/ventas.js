@@ -442,6 +442,7 @@ export function renderVentas(vista) {
       if (e.key === "Enter") { e.preventDefault(); elegir(tr); }
       else if (e.key === "ArrowDown") { e.preventDefault(); tr.nextElementSibling?.focus(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); (tr.previousElementSibling || q).focus(); }
+      else if (e.key.length === 1 && !e.ctrlKey && !e.altKey) q.focus(); // escribir vuelve a la búsqueda
     });
     dlg.addEventListener("close", () => dlg.remove());
     dlg.showModal();

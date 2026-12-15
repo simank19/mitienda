@@ -31,6 +31,8 @@ jobs:
 
       - name: Construir la app web y copiarla al proyecto Android
         run: |
+          # Número de compilación dentro de la app: así sabe si hay una APK más nueva
+          echo '{"apk": ${{ github.run_number }}}' > web/version.json
           npm run build
           npx cap sync android
 

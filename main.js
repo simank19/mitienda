@@ -233,14 +233,15 @@ function activarActualizaciones(win) {
       defaultId: 0,
       cancelId: 1,
       message: `Hay una nueva versión de mitienda (${info.version}).`,
-      detail: "Se instalará al reiniciar la aplicación. Los datos quedan guardados en la nube.",
+      detail: "Se instala al reiniciar (o sola al cerrar mitienda). Lo del día queda guardado en la PC.",
     });
     if (r.response === 0) autoUpdater.quitAndInstall();
   });
   autoUpdater.on("error", (err) => console.warn("Actualización:", err?.message));
   const buscar = () => autoUpdater.checkForUpdates().catch((err) => console.warn("Actualización:", err?.message));
   buscar();
-  setInterval(buscar, 4 * 60 * 60 * 1000);
+  autoUpdater.autoInstallOnAppQuit = true; // si eliges «Después», se instala sola al cerrar
+  setInterval(buscar, 30 * 60 * 1000); // busca cada media hora
 }
 
 app.whenReady().then(() => {

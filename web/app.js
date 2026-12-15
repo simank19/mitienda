@@ -1,3 +1,4 @@
+import "./actualizar.js";
 // Caja del celular: se vincula con el QR de la PC (?caja=ID).
 // Sin QR abre el panel: inventario, ventas, devoluciones, movimientos, cortes, reportes y kárdex.
 // Usa el mismo Firestore que la PC, así que todo se sincroniza en tiempo real.
