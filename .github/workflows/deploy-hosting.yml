@@ -5,12 +5,16 @@ name: Desplegar caja del celular (Firebase Hosting)
 
 on:
   workflow_dispatch:
+  # O con un push cuyo mensaje traiga [hosting]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   hosting:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[hosting]')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

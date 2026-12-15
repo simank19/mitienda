@@ -2,12 +2,16 @@ name: Compilar APK de Android
 
 on:
   workflow_dispatch:
+  # O con un push cuyo mensaje traiga [apk]
+  push:
+    branches: [main]
 
 permissions:
   contents: write
 
 jobs:
   apk:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apk]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

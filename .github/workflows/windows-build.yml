@@ -34,17 +34,18 @@ jobs:
         run: npm install
 
       - name: Build installer (prueba)
-        if: github.ref_type != 'tag' && inputs.publicar != true
+        if: github.ref_type != 'tag' && inputs.publicar != true && !contains(github.event.head_commit.message, '[publicar]')
         run: npm run dist
 
+      # También publica si el mensaje del commit trae [publicar] (así Claude puede publicar con un push).
       - name: Build and publish release
-        if: github.ref_type == 'tag' || inputs.publicar == true
+        if: github.ref_type == 'tag' || inputs.publicar == true || contains(github.event.head_commit.message, '[publicar]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run release
 
       - name: Upload installer
-        if: github.ref_type != 'tag'
+        if: github.ref_type != 'tag' && inputs.publicar != true && !contains(github.event.head_commit.message, '[publicar]')
         uses: actions/upload-artifact@v4
         with:
           name: mitienda-windows-installer
