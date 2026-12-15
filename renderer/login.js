@@ -21,7 +21,8 @@ export async function crearCajero({ nombre, usuario, clave, rol }) {
   if (!String(nombre || "").trim()) throw new Error("Escribe el nombre del cajero.");
   if (String(clave || "").length < 4) throw new Error("La contraseña debe tener al menos 4 caracteres.");
   const ref = doc(db, "cajeros", id);
-  if ((await getDoc(ref)).exists()) throw new Error(`Ya existe el usuario ${id}.`);
+  // Sin internet (o en modo local) getDoc falla si el documento no está en la PC: se toma como que no existe.
+  if (await getDoc(ref).then((x) => x.exists()).catch(() => false)) throw new Error(`Ya existe el usuario ${id}.`);
   const sal = crypto.randomUUID();
   await setDoc(ref, {
     nombre: String(nombre).trim(), usuario: id, rol: rol === "admin" ? "admin" : "cajero",

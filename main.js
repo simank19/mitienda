@@ -81,6 +81,12 @@ ipcMain.handle("respaldo:ultimo", async () => {
   return null;
 });
 
+// Después de un aviso (alert/confirm) Windows deja la ventana sin teclado hasta hacer clic: se le devuelve el foco.
+ipcMain.handle("ventana:reenfocar", (evento) => {
+  const w = BrowserWindow.fromWebContents(evento.sender);
+  if (!w) return;
+  w.blur(); w.focus(); evento.sender.focus();
+});
 ipcMain.handle("ventana:minimizar", (evento) => {
   BrowserWindow.fromWebContents(evento.sender)?.minimize();
 });

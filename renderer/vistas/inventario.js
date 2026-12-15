@@ -67,6 +67,14 @@ export function renderInventario(vista) {
     escInv.focus();
   }, 0);
   vista.addEventListener("focusout", volverAlEscaner);
+  // Lector de códigos: si se escanea con el foco en un botón, las teclas van a la casilla de escaneo.
+  const alEscanear = (e) => {
+    const act = document.activeElement;
+    if (!vista.contains(escInv) || e.key.length !== 1 || !/[0-9]/.test(e.key) || e.ctrlKey || e.altKey) return;
+    if (document.querySelector("dialog[open]") || (act && act.matches("input, select, textarea"))) return;
+    escInv.focus();
+  };
+  document.addEventListener("keydown", alEscanear);
 
   let productos = [];
   let refrescar = () => {};
@@ -84,7 +92,7 @@ export function renderInventario(vista) {
     refrescar();
   });
   window.__unsubVista?.();
-  window.__unsubVista = () => { unsubProd(); unsubMovs?.(); vista.removeEventListener("focusout", volverAlEscaner); vista.removeEventListener("pointerdown", marcarMouse, true); };
+  window.__unsubVista = () => { unsubProd(); unsubMovs?.(); vista.removeEventListener("focusout", volverAlEscaner); vista.removeEventListener("pointerdown", marcarMouse, true); document.removeEventListener("keydown", alEscanear); };
 
   function activar(id) {
     [...subtabs.children].forEach((b) => b.classList.toggle("activo", b.dataset.s === id));

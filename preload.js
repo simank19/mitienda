@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("mitienda", {
   guardarRespaldo: (nombre, datos) => ipcRenderer.invoke("respaldo:guardar", nombre, datos),
   ventana: {
     minimizar: () => ipcRenderer.invoke("ventana:minimizar"),
+    reenfocar: () => ipcRenderer.invoke("ventana:reenfocar"),
     salir: () => ipcRenderer.invoke("ventana:salir"),
   },
   ultimoRespaldo: () => ipcRenderer.invoke("respaldo:ultimo"),

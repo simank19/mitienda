@@ -89,6 +89,11 @@ function montarCuadricula(vista) {
     if (!ancla) return;
     const titulo = [...vista.querySelectorAll("h3, h4")].find((h) => h.textContent.trim().startsWith(ancla));
     titulo?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Con teclado: el cursor pasa al primer campo de esa sección
+    let el = titulo;
+    while (el && !(el.matches?.("input, select, textarea, button") ) && !el.querySelector?.("input, select, textarea")) el = el.nextElementSibling;
+    const campo = el?.matches?.("input, select, textarea, button") ? el : el?.querySelector?.("input, select, textarea");
+    campo?.focus({ preventScroll: true });
   }));
 }
 

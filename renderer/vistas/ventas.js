@@ -170,6 +170,10 @@ export function renderVentas(vista) {
 
   function onKey(e) {
     if (!vista.contains(codigo)) { document.removeEventListener("keydown", onKey); return; }
+    // Lector de códigos: si se escanea con el foco en un botón, las teclas van a la casilla del código.
+    const act = document.activeElement;
+    if (e.key.length === 1 && /[0-9a-zA-Z]/.test(e.key) && !e.ctrlKey && !e.altKey && !document.querySelector("dialog[open]")
+        && !(act && act.matches("input, select, textarea"))) { codigo.focus(); return; }
     // F12 cobra (lo maneja app.js); aquí las demás teclas de la venta.
     if (e.key === "F5") { e.preventDefault(); cambiarTicket(); }
     else if (e.key === "F11") { e.preventDefault(); toggleMayoreo(); }
@@ -590,7 +594,7 @@ export function renderVentas(vista) {
         </div>
         <p class="alerta" id="errCobro"></p>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
-          <small style="margin-right:auto;align-self:center;opacity:.7"><b>F1</b> cobrar e imprimir · <b>F2</b> cobrar sin imprimir · <b>F3</b> a crédito · ← → moverse · ↑ ↓ elegir · + otra forma · Esc cancelar</small>
+          <small style="margin-right:auto;align-self:center;opacity:.7"><b>F1</b> cobrar e imprimir · <b>F2</b> cobrar sin imprimir · <b>F3</b> a crédito · ↑ ↓ ← → moverse · en listas ← → cambian la opción · + otra forma · Esc cancelar</small>
           <button class="btn sec" value="cancel">Cancelar</button>
           <button class="btn sec" id="sinTicket" type="button">F2 · Sin imprimir</button>
           <button class="btn" id="confirmar" type="button">F1 · Cobrar e imprimir</button>
@@ -608,7 +612,7 @@ export function renderVentas(vista) {
         <label class="solo-transf">Referencia<input class="ref" value="${esc(linea.referencia || "")}" /></label>
         <label class="solo-efec">Paga con<input class="pagaCon" type="number" min="0" step="1" placeholder="Exacto" /></label>
         <label class="solo-efec">Devolver<input class="devuelve" readonly tabindex="-1" value="$0" style="font-weight:700" /></label>
-        <button type="button" class="btn peligro quitar">×</button>
+        <button type="button" class="btn peligro quitar" tabindex="-1" title="Quitar esta forma de pago">×</button>
       </div>`;
 
     const agregarLinea = (linea) => {
@@ -684,7 +688,7 @@ export function renderVentas(vista) {
         recalcular();
         const sel = f.querySelector("[name=cliente]");
         sel.focus();
-        if (!sel.value) f.querySelector("#errCobro").textContent = "Elige el cliente con ↑ ↓ y luego F1 o F2.";
+        if (!sel.value) f.querySelector("#errCobro").textContent = "Elige el cliente con ← → (o escribiendo su nombre) y luego F1 o F2.";
         return;
       }
       if (e.key === "Enter" && t.tagName !== "BUTTON") {
@@ -693,9 +697,10 @@ export function renderVentas(vista) {
         return;
       }
       if (e.key === "+") { e.preventDefault(); f.querySelector("#addPago").click(); return; }
+      // Listas: ← → cambian la opción, ↑ ↓ pasan de campo (igual que en el resto de la app)
       const esLista = t.tagName === "SELECT";
-      const sig = e.key === "ArrowRight" || (e.key === "ArrowDown" && !esLista);
-      const ant = e.key === "ArrowLeft" || (e.key === "ArrowUp" && !esLista);
+      const sig = (e.key === "ArrowRight" && !esLista) || e.key === "ArrowDown";
+      const ant = (e.key === "ArrowLeft" && !esLista) || e.key === "ArrowUp";
       if (!sig && !ant) return;
       const l = campos();
       const i = l.indexOf(t);

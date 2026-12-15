@@ -107,13 +107,17 @@ function activar(indice) {
   window.__unsubVista = null;
   const modulo = MODULOS[indice];
   botonesModulo.forEach((b, i) => b.classList.toggle("activo", i === indice));
+  ultimoFoco = null; // pantalla nueva: no se "devuelve" el foco a un elemento de la anterior
   vista.innerHTML = "";
   modulo.render(vista);
-  // Con teclado: al abrir una pantalla, el cursor queda en su primer campo (o botón).
+  // Con teclado: al abrir una pantalla, el cursor queda en su casilla de búsqueda o código (si tiene),
+  // si no en el primer elemento. Sin saltar al final de la página.
   setTimeout(() => {
     if (document.querySelector("dialog[open]") || vista.contains(document.activeElement)) return;
-    const prim = enfocables(vista).find((el) => el.matches("input:not([type=checkbox]):not([type=radio]), textarea")) || enfocables(vista)[0];
-    prim?.focus();
+    const l = enfocables(vista);
+    const prim = vista.querySelector("[autofocus]")
+      || l.find((el) => el.tagName === "INPUT" && /buscar|código|codigo|escanea/i.test(el.placeholder || "")) || l[0];
+    prim?.focus({ preventScroll: true });
   }, 60);
 }
 
@@ -173,6 +177,11 @@ document.getElementById("btnCerrarApp").onclick = () => {
     window.mitienda?.ventana?.salir();
   }
 };
+// Mientras se muestra el inicio de sesión, las teclas F no abren pantallas detrás.
+document.addEventListener("keydown", (e) => {
+  const login = document.getElementById("login");
+  if (login && !login.hidden && /^F\d+$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
 document.addEventListener("keydown", (e) => {
   if (e.key === "F12" && !document.querySelector("dialog[open]")) {
     e.preventDefault();
@@ -285,8 +294,14 @@ document.addEventListener("keydown", (e) => {
   if (t.dataset?.flechas === "propias") return; // la pantalla maneja sus flechas (p. ej. el código en Ventas)
   const tag = t.tagName;
   const vertical = /Up|Down/.test(e.key);
-  if (tag === "TEXTAREA") return;
-  if (tag === "SELECT" && vertical && !e.key.startsWith("Page")) return; // ↑ ↓ eligen la opción
+  // Notas (varias líneas): ↓ sale solo desde la última línea y ↑ solo desde la primera.
+  if (tag === "TEXTAREA") {
+    if (!vertical || e.key.startsWith("Page")) return;
+    const v = t.value, pos = t.selectionStart;
+    if (e.key === "ArrowDown" ? v.indexOf("\n", pos) !== -1 : v.lastIndexOf("\n", pos - 1) !== -1) return;
+  }
+  // Listas desplegables: ← → cambian la opción; ↑ ↓ pasan al campo de arriba/abajo (antes se quedaban atrapadas).
+  if (tag === "SELECT" && !vertical) return;
   // En campos de texto ← → mueven el cursor dentro del texto; ↑ ↓ pasan al campo de arriba/abajo.
   if (tag === "INPUT" && !["checkbox", "radio", "button", "submit"].includes(t.type) && !vertical) return;
   const raiz = t.closest("dialog[open]") || document.body;
@@ -302,24 +317,116 @@ document.addEventListener("keydown", (e) => {
       const otra = filas[Math.max(0, Math.min(filas.length - 1, i + paso))];
       if (otra && otra !== fila) {
         const dest = enfocables(otra)[Math.min(col, enfocables(otra).length - 1)];
-        e.preventDefault(); dest.focus(); dest.scrollIntoView({ block: "nearest" });
+        e.preventDefault(); ir(dest);
         return;
       }
     } else if (moverFoco(enfocables(fila), t, paso)) { e.preventDefault(); return; }
   }
+  if (e.key.startsWith("Page")) {
+    const l = enfocables(raiz); const i = l.indexOf(t);
+    if (i >= 0) { e.preventDefault(); ir(l[Math.max(0, Math.min(l.length - 1, i + paso))]); }
+    return;
+  }
+  // Campos de un formulario: ↑ ↓ van al campo anterior/siguiente (como Tab), aunque estén en la misma fila.
+  if (vertical && t.matches("input, select, textarea")) {
+    const l = enfocables(raiz); const i = l.indexOf(t);
+    const dest = l[i + paso];
+    if (i >= 0 && dest) { e.preventDefault(); ir(dest); }
+    return;
+  }
+  // Lo demás se mueve por la pantalla según lo que se ve: ↓ va a lo que está debajo (aunque esté en otro
+  // grupo, p. ej. de las pestañas a la lista), → a lo que está a la derecha en la misma fila.
+  // Primero dentro de la pantalla; la barra de arriba y la de abajo solo si no hay nada más.
+  const zona = raiz === document.body && vista.contains(t) ? vista : raiz;
+  let dest = vecino(t, e.key, enfocables(zona));
+  if (!dest && zona !== raiz) {
+    // Nada más abajo/arriba en la pantalla: se desplaza la página para leer (reportes, cortes), sin saltar a la barra.
+    if (vertical) {
+      let c = t.parentElement;
+      while (c && c !== document.body && !(c.scrollHeight > c.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(c).overflowY))) c = c.parentElement;
+      const sc = c && c !== document.body ? c : document.scrollingElement;
+      const alFinal = paso > 0 ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2 : sc.scrollTop <= 0;
+      if (!alFinal) { e.preventDefault(); sc.scrollBy({ top: paso * 160, behavior: "smooth" }); return; }
+      // Ya arriba del todo: ↑ sube a la barra de pantallas (F1…); abajo del todo: ↓ baja a la barra de estado.
+    }
+    dest = vecino(t, e.key, enfocables(raiz));
+  }
+  if (dest) { e.preventDefault(); ir(dest); return; }
   if (!vertical) {
-    // Grupo: el contenedor más cercano que tenga varios botones.
     let g = t.parentElement;
     while (g && g !== raiz && enfocables(g).length < 2) g = g.parentElement;
     if (g && moverFoco(enfocables(g), t, paso)) e.preventDefault();
-    return;
   }
-  const l = enfocables(raiz);
-  const i = l.indexOf(t);
-  if (i < 0) return;
-  const dest = l[Math.max(0, Math.min(l.length - 1, i + paso))];
-  if (dest && dest !== t) { e.preventDefault(); dest.focus(); dest.scrollIntoView?.({ block: "nearest" }); if (dest.select && dest.tagName === "INPUT" && dest.type !== "checkbox") dest.select(); }
 });
+
+function ir(dest) {
+  if (!dest) return;
+  dest.focus();
+  dest.scrollIntoView?.({ block: "nearest" });
+  if (dest.select && dest.tagName === "INPUT" && !["checkbox", "radio"].includes(dest.type)) dest.select();
+}
+
+// El elemento más cercano en la dirección de la flecha.
+function vecino(t, tecla, lista) {
+  const r = t.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let mejor = null, puntaje = Infinity;
+  for (const el of lista) {
+    if (el === t) continue;
+    const q = el.getBoundingClientRect();
+    if (!q.width && !q.height) continue;
+    const qx = q.left + q.width / 2, qy = q.top + q.height / 2;
+    let d, lado;
+    // «lado»: cuánto se aleja hacia los lados (0 si se cruzan); así una casilla ancha debajo cuenta como «debajo».
+    const ladoX = Math.max(0, q.left - r.right, r.left - q.right) + Math.abs(qx - cx) * 0.05;
+    if (tecla === "ArrowDown") { if (q.top < r.bottom - 4) continue; d = q.top - r.bottom; lado = ladoX; }
+    else if (tecla === "ArrowUp") { if (q.bottom > r.top + 4) continue; d = r.top - q.bottom; lado = ladoX; }
+    else if (tecla === "ArrowRight") { if (q.left < r.right - 4 || q.bottom < r.top || q.top > r.bottom) continue; d = q.left - r.right; lado = Math.abs(qy - cy); }
+    else { if (q.right > r.left + 4 || q.bottom < r.top || q.top > r.bottom) continue; d = r.left - q.right; lado = Math.abs(qy - cy); }
+    const p = d + lado * 0.6;
+    if (p < puntaje) { puntaje = p; mejor = el; }
+  }
+  return mejor;
+}
+
+// Enter dentro de una ventana: guarda con su botón principal. Antes Enter "enviaba" el formulario con el
+// primer botón, que casi siempre es Cancelar, y la ventana se cerraba sin guardar.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.defaultPrevented || e.shiftKey || e.ctrlKey || e.altKey) return;
+  const t = e.target;
+  const dlg = t.closest?.("dialog[open]");
+  if (!dlg || t.tagName === "TEXTAREA" || t.tagName === "BUTTON" || t.tagName === "A") return;
+  if (t.tagName === "INPUT" && ["checkbox", "radio"].includes(t.type)) return;
+  const principal = [...dlg.querySelectorAll("button.btn:not(.sec):not(.peligro):not([value=cancel])")].filter(visible).pop();
+  if (!principal) return;
+  e.preventDefault();
+  principal.click();
+});
+
+// Al abrir una ventana, el cursor va a su primer campo (no al botón Cerrar).
+const showModalOriginal = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function (...a) {
+  showModalOriginal.apply(this, a);
+  setTimeout(() => {
+    const act = document.activeElement;
+    if (this.contains(act) && act.matches("input, select, textarea")) return;
+    const l = enfocables(this);
+    const campo = l.find((el) => el.matches("input:not([type=checkbox]):not([type=radio]), select, textarea"));
+    (campo || l.find((el) => !/cerrar|cancelar/i.test(el.textContent || "")) || l[0])?.focus();
+  }, 80);
+};
+
+// alert() y confirm(): al cerrarlos, Windows deja la app sin teclado hasta hacer clic. Se le devuelve el foco.
+for (const k of ["alert", "confirm"]) {
+  const original = window[k].bind(window);
+  window[k] = (...a) => {
+    const antes = document.activeElement;
+    const r = original(...a);
+    window.mitienda?.ventana?.reenfocar?.();
+    setTimeout(() => { if (antes?.isConnected) antes.focus(); }, 60);
+    return r;
+  };
+}
 
 // Cuando una pantalla se vuelve a dibujar (por ejemplo al cambiar existencias), el elemento con el foco
 // desaparece y el teclado quedaba «perdido». Se devuelve el foco al equivalente nuevo (mismo id, mismos datos o misma posición).

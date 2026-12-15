@@ -359,6 +359,7 @@ export function renderProductos(vista) {
     form.querySelector("#btnGuardarProd").textContent = "Guardar cambios";
     form.querySelector("#cancelarEdicion").hidden = false;
     form.scrollIntoView({ behavior: "smooth" });
+    form.querySelector("[name=descripcion]").focus({ preventScroll: true }); // con teclado: listo para escribir
     previa.textContent = `Modificando ${p.descripcion}. La existencia se cambia desde Ajustes.`;
   }
 
