@@ -32,7 +32,7 @@ function normalizar(d, ruta) {
     clientes: d["clientes.json"] || [],
     movimientos: d["movimientos_caja.json"] || [],
     origen: "eleventa",
-    etiqueta: `Respaldo de Eleventa: ${nombre} · exportado ${String(d.exportado || "").slice(0, 10)}`,
+    etiqueta: `Respaldo de Eleventa: ${nombre} · exportado ${String(d.exportado || "").slice(0, 16).replace("T", " ")} · último ticket ${String((d["ventas.json"] || []).at(-1)?.creadoISO || "").slice(0, 16).replace("T", " ")}`,
   };
 }
 

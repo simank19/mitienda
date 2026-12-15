@@ -30,6 +30,19 @@ ipcMain.handle("eleventa:cargar", async (evento, elegirOtro) => {
   let ruta = null;
   if (!elegirOtro) {
     try { ruta = (await fs.promises.readFile(rutaRecordadaEleventa(), "utf8")).trim(); } catch { ruta = null; }
+    // Si hay un respaldo de Eleventa más nuevo en Descargas, Documentos o Escritorio, se usa ese
+    // (antes abría siempre el archivo recordado, aunque ya hubiera uno nuevo).
+    let mejor = ruta && fs.existsSync(ruta) ? { ruta, t: fs.statSync(ruta).mtimeMs } : null;
+    for (const dir of ["downloads", "documents", "desktop"]) {
+      let base; try { base = app.getPath(dir); } catch { continue; }
+      let nombres = []; try { nombres = await fs.promises.readdir(base); } catch { continue; }
+      for (const n of nombres) {
+        if (!/^respaldo-eleventa.*\.json(\.gz)?$/i.test(n)) continue;
+        const r = path.join(base, n);
+        try { const t = fs.statSync(r).mtimeMs; if (!mejor || t > mejor.t) mejor = { ruta: r, t }; } catch {}
+      }
+    }
+    if (mejor && mejor.ruta !== ruta) { ruta = mejor.ruta; await fs.promises.writeFile(rutaRecordadaEleventa(), ruta, "utf8"); }
   }
   if (!ruta || !fs.existsSync(ruta)) {
     const r = await dialog.showOpenDialog(ventana, {
