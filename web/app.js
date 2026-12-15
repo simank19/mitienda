@@ -2,7 +2,7 @@
 // Sin QR abre el panel: inventario, ventas, devoluciones, movimientos, cortes, reportes y kárdex.
 // Usa el mismo Firestore que la PC, así que todo se sincroniza en tiempo real.
 import {
-  collection, doc, getDoc, onSnapshot, writeBatch, increment, serverTimestamp,
+  collection, doc, getDoc, onSnapshot, writeBatch, increment, serverTimestamp, disableNetwork,
 } from "firebase/firestore";
 import { db, sesionLista } from "../renderer/firebase.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../renderer/promos.js";
@@ -25,6 +25,24 @@ const app = document.getElementById("app");
 const params = new URLSearchParams(location.search);
 const leerGuardada = () => { try { return localStorage.getItem("mitiendaCaja"); } catch { return null; } };
 const cajaId = params.get("caja") || (params.has("panel") ? null : leerGuardada());
+// Dirección de la PC en la red local (viene en el QR). Con ella la caja trabaja solo por wifi, sin internet.
+const pcAddr = (() => { const p = params.get("pc"); try { if (p) localStorage.setItem("mitiendaPC", p); return p || localStorage.getItem("mitiendaPC"); } catch { return p; } })();
+const lan = !!(cajaId && pcAddr);
+let pcOk = null; // null = aún no sabe, true/false = respondió o no
+const cola = (() => { try { return JSON.parse(localStorage.getItem("mitiendaCola") || "[]"); } catch { return []; } })();
+const guardarCola = () => { try { localStorage.setItem("mitiendaCola", JSON.stringify(cola)); } catch {} };
+async function pedirPC(ruta, cuerpo) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const r = await fetch(`http://${pcAddr}/api/${ruta}`, cuerpo === undefined
+      ? { headers: { "X-Caja": cajaId }, signal: ctl.signal }
+      : { method: "POST", headers: { "X-Caja": cajaId, "Content-Type": "application/json" }, body: JSON.stringify(cuerpo), signal: ctl.signal });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || `La PC respondió ${r.status}`), { status: r.status });
+    return j;
+  } finally { clearTimeout(t); }
+}
 
 const formato = (v) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(Number(v) || 0);
 const hoy = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -56,6 +74,7 @@ if (!cajaId) {
 }
 
 async function iniciar() {
+  if (lan) return iniciarLAN();
   let caja;
   try {
     await sesionLista;
@@ -90,9 +109,64 @@ async function iniciar() {
   pintar();
 }
 
+// ---- Caja por red local (wifi con la PC, sin internet) ----
+let rev = 0;
+let guardarTimer = null;
+async function iniciarLAN() {
+  try { localStorage.setItem("mitiendaCaja", cajaId); } catch {}
+  if (params.get("caja") !== cajaId || params.get("pc") !== pcAddr) history.replaceState(null, "", `${location.pathname}?caja=${encodeURIComponent(cajaId)}&pc=${encodeURIComponent(pcAddr)}`);
+  // La caja no usa internet: todo va a la PC, que lo sube en la noche.
+  disableNetwork(db).catch(() => {});
+  try {
+    const c = JSON.parse(localStorage.getItem("mitiendaDatosPC") || "null");
+    if (c) { productos = c.productos || []; promos = c.promos || []; config = c.config || {}; rev = c.rev || 0; }
+  } catch {}
+  numTicket = Number(localStorage.getItem("mitiendaTicket") || 1);
+  pintar();
+  try { await pedirPC("ping"); } catch (e) {
+    if (e.status === 403) { try { localStorage.removeItem("mitiendaCaja"); } catch {} app.innerHTML = `<div class="aviso">Esta caja no está activa en la PC. Genera un nuevo QR desde la PC.</div>`; return; }
+  }
+  await sincronizarPC();
+  pedirPC("ticket", {}).then((r) => { if (r.n) { numTicket = r.n; localStorage.setItem("mitiendaTicket", String(numTicket)); pintar(); } }).catch(() => {});
+  setInterval(sincronizarPC, 10000);
+}
+async function sincronizarPC() {
+  try {
+    const d = await pedirPC(`datos?desde=${rev}`);
+    if (d.completo) productos = [];
+    const m = new Map(productos.map((p) => [p.id, p]));
+    for (const p of d.productos || []) m.set(p.id, p);
+    for (const id of d.quitados || []) m.delete(id);
+    productos = [...m.values()].filter((p) => p.activo !== false);
+    promos = d.promos || promos; config = d.config || config; rev = d.rev;
+    pcOk = true;
+    await enviarCola();
+    clearTimeout(guardarTimer);
+    guardarTimer = setTimeout(() => { try { localStorage.setItem("mitiendaDatosPC", JSON.stringify({ productos, promos, config, rev })); } catch {} }, 2000);
+  } catch { pcOk = false; }
+  if (!document.querySelector("#video:not([hidden])")) pintarEstadoPC();
+}
+async function enviarCola() {
+  while (cola.length) {
+    try { await pedirPC("venta", cola[0]); cola.shift(); guardarCola(); pcOk = true; }
+    catch (e) { pcOk = e.status ? true : false; break; }
+  }
+  pintarEstadoPC();
+}
+function pintarEstadoPC() {
+  const el = document.getElementById("estadoPC");
+  if (!el || !lan) return;
+  const n = cola.length;
+  el.textContent = pcOk ? (n ? `Enviando ${n}…` : "Conectado a la PC") : pcOk === false ? `Sin PC${n ? ` · ${n} en espera` : ""}` : "Buscando la PC…";
+  el.style.background = pcOk ? "rgba(34,197,94,.15)" : "rgba(245,158,11,.18)";
+  el.style.color = pcOk ? "var(--ok, #22c55e)" : "var(--alerta, #f59e0b)";
+}
+
 function pintar() {
   const total = carrito.reduce((s, i) => s + infoLinea(i).importe, 0);
   app.innerHTML = `
+    ${lan ? `<div style="text-align:right;margin:-4px 0 6px"><span id="estadoPC" style="font-size:12px;padding:3px 10px;border-radius:999px"></span></div>`
+      : (cajaId ? `<p style="font-size:12px;color:var(--suave);margin:0 0 6px">Para vender sin internet, escanea otra vez el QR de la PC (📷 QR en el panel).</p>` : "")}
     <div style="display:flex;align-items:center;gap:6px;margin:0 0 8px">
       <div style="font-size:17px;font-weight:700;flex:1">🧾 Ticket ${numTicket}</div>
       <button id="verVentas" class="btn sec" style="padding:8px 10px;font-size:13px">Ventas y devoluciones</button>
@@ -173,6 +247,7 @@ function pintar() {
   document.getElementById("salirCaja").onclick = () => { if (carrito.length && !confirm("Hay artículos en el ticket. ¿Salir de la caja de todos modos?")) return; location.href = `${location.pathname}?panel`; };
   document.getElementById("verVentas").onclick = () => ventasDelDia();
   document.getElementById("cobrar").onclick = () => cobrar(msg);
+  pintarEstadoPC();
   app.querySelectorAll(".acc button").forEach((b) => b.onclick = () => {
     const i = carrito.find((x) => x.productoId === b.dataset.id);
     if (!i) return;
@@ -271,6 +346,7 @@ function cobrar(msg) {
   const dia = hoy();
   const cambio = metodoPago === "efectivo" ? Math.max(0, recibido - total) : 0;
   const ganancia = carrito.reduce((s, i) => s + (infoLinea(i).importe - (Number(i.costo) || 0) * i.cantidad), 0);
+  if (lan) return cobrarLAN({ total, ganancia, cambio, metodoPago, recibido, dia });
   const batch = writeBatch(db);
   const ventaRef = doc(collection(db, "ventas"));
   batch.set(ventaRef, {
@@ -308,6 +384,37 @@ function cobrar(msg) {
   setTimeout(() => aviso.remove(), 5000);
 }
 
+// Venta por red local: queda en la cola del celular y se manda a la PC (de una vez si está conectada).
+function cobrarLAN({ total, ganancia, cambio, metodoPago, recibido, dia }) {
+  const id = `cel-${cajaId.slice(0, 4)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  cola.push({
+    id, items: carrito.map((i) => {
+      const li = infoLinea(i);
+      return { productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: li.importe, promocion: li.promo ? reglaPromo(li.promo, formato) : "" };
+    }),
+    total, ganancia, cambio, metodo: metodoPago,
+    medio: metodoPago === "transferencia" ? pago.medio || "" : "",
+    referencia: metodoPago === "transferencia" ? pago.referencia.trim() : "",
+    recibido, clienteId: "", clienteNombre: "", ticket: numTicket, dia, fechaTexto: fechaHora(), creadoMs: Date.now(),
+  });
+  guardarCola();
+  // Existencias en el celular de una vez (la PC confirma al sincronizar)
+  for (const i of carrito) { const p = productos.find((x) => x.id === i.productoId); if (p) p.existencia = (p.existencia || 0) - i.cantidad; }
+  const ticketCobrado = numTicket;
+  numTicket = ticketCobrado + 1;
+  localStorage.setItem("mitiendaTicket", String(numTicket));
+  pedirPC("ticket", {}).then((r) => { if (r.n) { numTicket = r.n; localStorage.setItem("mitiendaTicket", String(numTicket)); pintar(); } }).catch(() => {});
+  carrito = [];
+  Object.assign(pago, { metodo: "efectivo", recibido: "", referencia: "" });
+  pintar();
+  enviarCola();
+  const aviso = document.createElement("p");
+  aviso.className = "ok";
+  aviso.textContent = `Ticket ${ticketCobrado} registrado${cambio ? ` · cambio ${formato(cambio)}` : ""}.`;
+  app.prepend(aviso);
+  setTimeout(() => aviso.remove(), 5000);
+}
+
 // Ventas de hoy en esta caja (y las demás), con botón para devolver una venta completa: regresa el inventario y la marca como devuelta.
 let desVentas = null;
 function ventasDelDia() {
@@ -324,11 +431,11 @@ function ventasDelDia() {
   let ventas = [];
   const pintarV = () => {
     const solo = dlg.querySelector("#soloCaja").checked;
-    const lista = ventas.filter((v) => !solo || v.cajaId === cajaId).sort((a, b) => (b.creado?.toMillis?.() || 0) - (a.creado?.toMillis?.() || 0));
+    const lista = ventas.filter((v) => !solo || v.cajaId === cajaId).sort((a, b) => (b.creadoMs || b.creadoCelular || (typeof b.creado === "number" ? b.creado : b.creado?.toMillis?.()) || 0) - (a.creadoMs || a.creadoCelular || (typeof a.creado === "number" ? a.creado : a.creado?.toMillis?.()) || 0));
     const nombreForma = { efectivo: "Efectivo", transferencia: "Transferencia", tarjeta: "Tarjeta", credito: "Crédito", mixto: "Mixto" };
     const formasDe = (v) => (v.pagos?.length ? v.pagos : [{ metodo: v.metodo, monto: v.total, medio: v.medio }])
       .map((p) => ({ forma: nombreForma[p.metodo] || p.metodo || "—", medio: p.medio || "", monto: Number(p.monto) || 0 }));
-    const hora = (v) => v.creado?.toDate ? v.creado.toDate().toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }) : (String(v.fechaTexto || "").split(/,\s*/).pop() || "");
+    const hora = (v) => typeof (v.creado ?? v.creadoMs) === "number" ? new Date(v.creado ?? v.creadoMs).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }) : v.creado?.toDate ? v.creado.toDate().toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }) : (String(v.fechaTexto || "").split(/,\s*/).pop() || "");
     // Totales del día por forma de pago (sin las devueltas). En efectivo cuenta lo cobrado, no lo recibido.
     const tot = {};
     for (const v of lista) if (!v.devuelta) {
@@ -353,18 +460,42 @@ function ventasDelDia() {
         <div style="display:flex;align-items:center;gap:8px">
           <div style="flex:1;font-size:13px;color:var(--suave)">${formasDe(v).map((f) => `${esc(f.forma)}${f.medio ? " (" + esc(f.medio) + ")" : ""}`).join(" + ")}${v.cambio ? ` · cambio ${formato(v.cambio)}` : ""}${v.cajero ? ` · ${esc(v.cajero)}` : v.origen === "celular" ? " · celular" : ""}</div>
           <b>${formato(v.total)}</b>
+          ${v.enEspera ? `<small style="color:var(--alerta)">EN ESPERA</small>` : ""}
           ${v.devuelta ? `<small style="color:var(--alerta)">DEVUELTA</small>` : `<button class="btn sec" data-dev="${v.id}" style="padding:6px 10px;font-size:13px">Devolver</button>`}
         </div>
       </div>`).join("") || `<p class="vacio">Sin ventas hoy${solo ? " en este celular" : ""}.</p>`;
     dlg.querySelectorAll("[data-dev]").forEach((b) => b.onclick = async () => {
       try {
         b.disabled = true;
-        await devolverVenta(ventas.find((x) => x.id === b.dataset.dev), "Caja celular");
+        const v = ventas.find((x) => x.id === b.dataset.dev);
+        if (lan) {
+          if (!confirm(`¿Devolver el ticket ${v.ticket || ""} por ${formato(v.total)}? Se regresa el inventario.`)) return;
+          const k = cola.findIndex((x) => x.id === v.id);
+          if (k >= 0) { // aún no llegó a la PC: se anula aquí mismo
+            cola.splice(k, 1); guardarCola();
+            for (const i of v.items) { const p = productos.find((x) => x.id === i.productoId); if (p) p.existencia = (p.existencia || 0) + i.cantidad; }
+          } else await pedirPC("devolver", { id: v.id, quien: "Caja celular" });
+          await dlg._recargar?.();
+          return;
+        }
+        await devolverVenta(v, "Caja celular");
         // El inventario cambió: se vuelve a cargar al recibir los productos
       } catch (e) { alert(e.message || "No se pudo devolver"); }
       finally { b.disabled = false; }
     });
   };
   dlg.querySelector("#soloCaja").onchange = pintarV;
+  if (lan) {
+    const cargarLAN = async () => {
+      const espera = cola.map((v) => ({ ...v, cajaId, enEspera: true }));
+      try { const r = await pedirPC("ventas-dia", { dia: hoy() }); ventas = [...espera, ...(r.ventas || [])]; }
+      catch { ventas = espera; dlg.querySelector("#listaV").insertAdjacentHTML("beforebegin", `<p class="alerta" style="margin:0 0 8px">Sin conexión con la PC: solo se ven las ventas en espera de este celular.</p>`); }
+      pintarV();
+    };
+    desVentas = () => {};
+    cargarLAN();
+    dlg._recargar = cargarLAN;
+    return;
+  }
   desVentas = onSnapshot(query(collection(db, "ventas"), where("dia", "==", hoy())), (s) => { ventas = s.docs.map((d) => ({ id: d.id, ...d.data() })); pintarV(); });
 }

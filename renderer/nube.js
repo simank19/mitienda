@@ -5,8 +5,13 @@ import { db } from "./firebase.js";
 
 const CLAVE = "mitienda.nube";
 export function cfgNube() {
-  try { return { activo: true, hora: "21:00", ...JSON.parse(localStorage.getItem(CLAVE) || "{}") }; }
-  catch { return { activo: true, hora: "21:00" }; }
+  try { return { activo: true, hora: "22:00", ...JSON.parse(localStorage.getItem(CLAVE) || "{}") }; }
+  catch { return { activo: true, hora: "22:00" }; }
+}
+// La hora pasó a ser las 10 p. m. (antes 9 p. m.).
+if (!localStorage.getItem("mitienda.nube.v2")) {
+  try { const c = JSON.parse(localStorage.getItem(CLAVE) || "{}"); if (c.hora === "21:00") localStorage.setItem(CLAVE, JSON.stringify({ ...c, hora: "22:00" })); } catch {}
+  localStorage.setItem("mitienda.nube.v2", "1");
 }
 export function guardarCfgNube(c) { localStorage.setItem(CLAVE, JSON.stringify({ ...cfgNube(), ...c })); revisar(); }
 
@@ -26,7 +31,7 @@ export function estadoNube() {
 const avisar = () => { const e = estadoNube(); oyentes.forEach((f) => f(e)); };
 
 function enVentana() {
-  const [h, m] = String(cfgNube().hora || "21:00").split(":").map(Number);
+  const [h, m] = String(cfgNube().hora || "22:00").split(":").map(Number);
   const d = new Date();
   const min = d.getHours() * 60 + d.getMinutes();
   return min >= h * 60 + (m || 0) || min < 6 * 60; // desde la hora elegida hasta las 6 a. m.

@@ -81,6 +81,8 @@ export function iniciarPanel(app) {
   // Vincula la caja: pegas el enlace del QR (o su código) y la app pasa al modo caja.
   const vincularCon = (texto) => {
     const id = (String(texto).match(/caja=([A-Za-z0-9_-]+)/) || [, String(texto).trim()])[1];
+    const pc = (String(texto).match(/pc=([0-9.]+:\d+)/) || [])[1];
+    if (pc) { try { localStorage.setItem("mitiendaPC", pc); } catch {} }
     if (!/^[A-Za-z0-9_-]{6,}$/.test(id || "")) return alert("Ese enlace o código no es válido.");
     location.href = `${location.pathname}?caja=${encodeURIComponent(id)}`;
   };
@@ -88,7 +90,7 @@ export function iniciarPanel(app) {
     app.querySelector("#volverCaja").onclick = () => { location.href = `${location.pathname}?caja=${encodeURIComponent(vinculada)}`; };
     app.querySelector("#desvincular").onclick = () => {
       if (!confirm("¿Desvincular este celular? Para volver a usarlo como caja tendrás que escanear el QR de nuevo.")) return;
-      try { localStorage.removeItem("mitiendaCaja"); } catch {}
+      try { localStorage.removeItem("mitiendaCaja"); localStorage.removeItem("mitiendaPC"); localStorage.removeItem("mitiendaDatosPC"); } catch {}
       location.href = `${location.pathname}?panel`;
     };
   }

@@ -12,6 +12,7 @@ import { pedirLogin } from "./login.js";
 import { iniciarConfig, respaldoDiarioSiCorresponde } from "./config.js";
 import { pedirEfectivoInicial } from "./turno.js";
 import { sesionLista, db } from "./firebase.js";
+import { iniciarLAN } from "./lan.js";
 import { alCambiarNube, cfgNube, guardarCfgNube, iniciarNube, subirAhora } from "./nube.js";
 import { collection, onSnapshot } from "firebase/firestore";
 import { respaldoAntesDeSalir } from "./respaldo.js";
@@ -210,7 +211,7 @@ function dialogoNube() {
       <button class="btn" id="nOk" type="button">Guardar</button>
     </div></form>`;
   document.body.appendChild(dlg);
-  dlg.querySelector("#nOk").onclick = () => { guardarCfgNube({ activo: dlg.querySelector("#nAct").checked, hora: dlg.querySelector("#nHora").value || "21:00" }); dlg.close(); };
+  dlg.querySelector("#nOk").onclick = () => { guardarCfgNube({ activo: dlg.querySelector("#nAct").checked, hora: dlg.querySelector("#nHora").value || "22:00" }); dlg.close(); };
   dlg.querySelector("#nYa").onclick = () => { dlg.close(); subirAhora(); };
   dlg.addEventListener("close", () => dlg.remove());
   dlg.showModal();
@@ -230,6 +231,7 @@ sesionLista
     // comparten esta misma escucha y Firestore no vuelve a cobrar todos los productos cada vez que se cambia de pestaña.
     for (const c of ["productos", "clientes", "promociones"]) onSnapshot(collection(db, c), () => {}, () => {});
     iniciarNube();
+    iniciarLAN();
     iniciarConfig();
     iniciarSesion();
   })

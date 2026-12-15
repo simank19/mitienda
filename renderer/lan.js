@@ -1,0 +1,69 @@
+// Red local: le pasa al servidor de la PC los productos, promociones y cajas, y atiende lo que piden los celulares.
+// Todo se escribe en la copia local de la PC (Firestore en cola), así que se sube junto con lo de la PC en la noche.
+import {
+  collection, doc, getDocFromCache, getDocsFromCache, increment, onSnapshot, query, serverTimestamp, where, writeBatch,
+} from "firebase/firestore";
+import { db } from "./firebase.js";
+import { tomarNumeroTicket } from "./contadores.js";
+import { devolverVenta } from "./devolucion.js";
+import { hoyISO } from "./util.js";
+
+const CAMPOS = ["codigo", "descripcion", "departamento", "precio", "costo", "existencia", "precioMayoreo", "usaInventario", "activo", "tipoVenta"];
+const corto = (d) => { const x = d.data(); const o = { id: d.id }; for (const k of CAMPOS) if (x[k] !== undefined) o[k] = x[k]; return o; };
+const plano = (v) => JSON.parse(JSON.stringify(v, (k, x) => (x && typeof x.toMillis === "function" ? x.toMillis() : x)));
+
+export function iniciarLAN() {
+  const lan = window.mitienda?.lan;
+  if (!lan) return;
+  let primero = true;
+  onSnapshot(collection(db, "productos"), (snap) => {
+    const cambios = [], quitados = [];
+    for (const c of snap.docChanges()) (c.type === "removed" ? quitados.push(c.doc.id) : cambios.push(corto(c.doc)));
+    lan.productos(cambios, quitados, primero);
+    primero = false;
+  }, () => {});
+  onSnapshot(collection(db, "promociones"), (s) => lan.extras({ promos: s.docs.map((d) => plano({ id: d.id, ...d.data() })) }), () => {});
+  onSnapshot(doc(db, "config", "tienda"), (s) => lan.extras({ config: plano(s.data() || {}), nombre: s.data()?.nombre || "mitienda" }), () => {});
+  onSnapshot(collection(db, "cajas"), (s) => lan.extras({ cajas: s.docs.filter((d) => d.data().activa !== false).map((d) => d.id) }), () => {});
+
+  lan.alPedido(async ({ ruta, cuerpo, cajaId }) => {
+    if (ruta === "ticket") return { n: await tomarNumeroTicket() };
+    if (ruta === "venta") return guardarVenta(cuerpo, cajaId);
+    if (ruta === "ventas-dia") {
+      const s = await getDocsFromCache(query(collection(db, "ventas"), where("dia", "==", cuerpo.dia || hoyISO()))).catch(() => null);
+      return { ventas: (s?.docs || []).map((d) => plano({ id: d.id, ...d.data() })) };
+    }
+    if (ruta === "devolver") {
+      const d = await getDocFromCache(doc(db, "ventas", String(cuerpo.id))).catch(() => null);
+      if (!d?.exists()) return { error: "No se encontró esa venta en la PC" };
+      await devolverVenta({ id: d.id, ...d.data() }, cuerpo.quien || "Caja celular", { confirmar: false });
+      return { ok: true };
+    }
+    return { error: "Pedido desconocido" };
+  });
+}
+
+// Venta que llega del celular: misma forma que las de la PC. El id lo pone el celular, así que si
+// llega dos veces (reintento) no se cuenta doble.
+async function guardarVenta(v, cajaId) {
+  if (!v?.id || !Array.isArray(v.items)) return { error: "Venta incompleta" };
+  const ref = doc(db, "ventas", String(v.id));
+  const ya = await getDocFromCache(ref).catch(() => null);
+  if (ya?.exists()) return { ok: true, repetida: true };
+  const b = writeBatch(db);
+  const { creadoMs, ...resto } = v;
+  b.set(ref, { ...resto, cajaId, origen: "celular", creado: serverTimestamp(), creadoCelular: creadoMs || Date.now() });
+  for (const it of v.items) {
+    if (!it.productoId) continue;
+    const p = await getDocFromCache(doc(db, "productos", it.productoId)).catch(() => null);
+    const ex = p?.data()?.existencia || 0;
+    if (p?.exists() && p.data().usaInventario !== false) b.update(doc(db, "productos", it.productoId), { existencia: increment(-it.cantidad) });
+    b.set(doc(collection(db, "movimientos")), {
+      productoId: it.productoId, tipo: "venta", cantidad: it.cantidad, sentido: "−",
+      existenciaAnterior: ex, existenciaResultante: ex - it.cantidad, precioVenta: it.precio, costoPromedio: it.costo || 0,
+      motivo: `Venta celular #${String(v.id).slice(0, 6)}`, dia: v.dia, fecha: serverTimestamp(), fechaTexto: v.fechaTexto || "",
+    });
+  }
+  b.commit().catch(() => {}); // queda en la copia de la PC; se sube en la subida de la noche
+  return { ok: true };
+}

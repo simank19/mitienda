@@ -13,6 +13,16 @@ contextBridge.exposeInMainWorld("mitienda", {
   },
   alSalir: (cuando) => ipcRenderer.on("app:antesDeSalir", () => cuando()),
   listoParaCerrar: () => ipcRenderer.invoke("app:listoParaCerrar"),
+  lan: {
+    productos: (cambios, quitados, completo) => ipcRenderer.invoke("lan:productos", cambios, quitados, completo),
+    extras: (e) => ipcRenderer.invoke("lan:extras", e),
+    info: () => ipcRenderer.invoke("lan:info"),
+    alPedido: (fn) => ipcRenderer.on("lan:pedido", async (_e, p) => {
+      let r;
+      try { r = await fn(p); } catch (err) { r = { error: err?.message || String(err) }; }
+      ipcRenderer.invoke("lan:respuesta", p.id, r ?? {});
+    }),
+  },
   impresion: {
     listar: () => ipcRenderer.invoke("impresion:listar"),
     imprimir: (html, impresora, ancho) => ipcRenderer.invoke("impresion:imprimir", html, impresora, ancho),

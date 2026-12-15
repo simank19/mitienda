@@ -505,21 +505,31 @@ export function renderVentas(vista) {
   // ---- Vincular celular: crea una caja y muestra el QR ----
   async function vincularCelular() {
     const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
-    await setDoc(doc(db, "cajas", id), { activa: true, creada: serverTimestamp(), origen: "pc" });
-    const url = `${WEB_URL}/?caja=${id}`;
+    // Sin await: en modo local la caja queda en la PC y se sube en la noche.
+    setDoc(doc(db, "cajas", id), { activa: true, creada: serverTimestamp(), origen: "pc" }).catch(() => {});
+    const info = await window.mitienda?.lan?.info?.().catch(() => null);
+    const pc = info?.ips?.[0] ? `${info.ips[0]}:${info.puerto}` : "";
+    const url = `${WEB_URL}/?caja=${id}${pc ? `&pc=${pc}` : ""}`;
     const png = await QRCode.toDataURL(url, { width: 280, margin: 2 });
     const dlg = document.createElement("dialog");
     dlg.innerHTML = `
-      <div class="card" style="text-align:center;min-width:320px">
+      <div class="card" style="text-align:center;min-width:340px">
         <h3 style="margin-top:0">Vincula tu celular</h3>
         <img src="${png}" alt="QR de la caja" style="background:#fff;padding:8px;border-radius:8px" />
-        <p style="font-size:13px;color:var(--suave);word-break:break-all">${url}</p>
-        <p style="font-size:13px">Escanea el QR con la cámara del celular. El celular queda anclado a esta caja.</p>
+        <p style="margin:8px 0 4px">${pc ? `Red local: <b>${pc}</b>` : "<span style='color:var(--alerta)'>La PC no está conectada a ninguna red wifi o cable</span>"}</p>
+        <p id="conectados" style="margin:4px 0;color:var(--ok)"></p>
+        <p style="font-size:13px;color:var(--suave)">Escanea el QR desde la app mitienda del celular (📷 QR). El celular y la PC deben estar en la misma red wifi; no hace falta internet.</p>
         <button class="btn" id="cerrarQR" style="margin-top:8px">Cerrar</button>
       </div>`;
     document.body.appendChild(dlg);
+    const vivo = setInterval(async () => {
+      const i = await window.mitienda?.lan?.info?.().catch(() => null);
+      const n = i?.conectados?.length || 0;
+      const el = dlg.querySelector("#conectados");
+      if (el) el.textContent = n ? `${n} celular${n > 1 ? "es" : ""} conectado${n > 1 ? "s" : ""}` : "";
+    }, 3000);
     dlg.querySelector("#cerrarQR").addEventListener("click", () => dlg.close());
-    dlg.addEventListener("close", () => dlg.remove());
+    dlg.addEventListener("close", () => { clearInterval(vivo); dlg.remove(); });
     dlg.showModal();
   }
 

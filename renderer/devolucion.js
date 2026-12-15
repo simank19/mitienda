@@ -4,11 +4,11 @@ import { db } from "./firebase.js";
 import { formatoCOP, hoyISO, fechaHoraTexto, porcionesPago } from "./util.js";
 
 // Devolución de una venta completa: regresa el inventario, descuenta el crédito del cliente y marca la venta.
-export async function devolverVenta(v, quien) {
+export async function devolverVenta(v, quien, { confirmar = true } = {}) {
   if (!v) return;
-  if (v.devuelta) return alert("Esta venta ya fue devuelta.");
+  if (v.devuelta) { if (!confirmar) throw new Error("Esta venta ya fue devuelta."); return alert("Esta venta ya fue devuelta."); }
   const credito = porcionesPago(v).filter((p) => p.metodo === "credito").reduce((s, p) => s + p.monto, 0);
-  if (!confirm(`¿Devolver la venta #${v.id.slice(0, 6)} por ${formatoCOP(v.total)}?\nSe regresa el inventario${credito ? " y se descuenta del saldo del cliente" : ""}. Esta acción no se puede deshacer.`)) return;
+  if (confirmar && !confirm(`¿Devolver la venta #${v.id.slice(0, 6)} por ${formatoCOP(v.total)}?\nSe regresa el inventario${credito ? " y se descuenta del saldo del cliente" : ""}. Esta acción no se puede deshacer.`)) return;
   await transaccion(async (tx) => {
     const ventaRef = doc(db, "ventas", v.id);
     const snapV = await tx.get(ventaRef);

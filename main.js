@@ -3,6 +3,7 @@ const { autoUpdater } = require("electron-updater");
 const { execFile } = require("child_process");
 const path = require("path");
 const fs = require("fs");
+const { iniciarServidorLAN } = require("./lan-server.js");
 
 // Carpeta de respaldos del día: Documentos\mitienda-respaldos\AAAA-MM-DD
 function carpetaRespaldosDelDia() {
@@ -232,6 +233,7 @@ function activarActualizaciones(win) {
 app.whenReady().then(() => {
   const win = createWindow();
   activarActualizaciones(win);
+  iniciarServidorLAN(win);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
