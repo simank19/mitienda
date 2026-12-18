@@ -4,6 +4,8 @@ import { transaccion } from "./tx.js";
 import { doc } from "./firestore.js";
 import { db } from "./firebase.js";
 
+// Solo se toma un número al COBRAR (antes se tomaba al abrir cada ticket y al abrir la caja del celular,
+// y quedaban números saltados: «Ticket 8» sin haber vendido nada).
 export function tomarNumeroTicket() {
   const ref = doc(db, "contadores", "tickets");
   return transaccion(async (tx) => {

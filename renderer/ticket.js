@@ -17,7 +17,7 @@ export function htmlTicket(v, cfg = {}) {
       ${cfg.direccion ? esc(cfg.direccion) + "<br>" : ""}
       ${cfg.telefono ? "Tel " + esc(cfg.telefono) + "<br>" : ""}
       ${cfg.ticketEncabezado ? esc(cfg.ticketEncabezado) : ""}</div>
-    <p>${esc(v.fechaTexto || "")}<br>Factura #${esc(String(v.id || "").slice(0, 6))}
+    <p>${esc(v.fechaTexto || "")}<br>${v.ticket ? `Ticket #${esc(String(v.ticket))}` : `Factura #${esc(String(v.id || "").slice(0, 6))}`}
       ${v.cajero ? "<br>Cajero: " + esc(v.cajero) : ""}</p>
     <table>${(v.items || []).map((i) => `<tr><td>${esc(i.descripcion)} x${i.cantidad}</td>
       <td class="r">${formatoCOP(i.importe)}</td></tr>`).join("")}</table>

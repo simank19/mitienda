@@ -116,9 +116,7 @@ export function renderVentas(vista) {
   let activo = Math.min(guardado?.activo ?? 0, tickets.length - 1);
   let seleccion = -1;
   let numTicket = guardado?.numTicket ?? 1;
-  // El número del primer ticket se toma una vez por sesión del programa (no en cada visita a Ventas).
-  reservaInicialPC ??= tomarNumeroTicket().catch(() => null);
-  if (!habiaTickets) reservaInicialPC.then((n) => { if (n == null) return; numTicket = n; tickets[0].nombre = `Ticket ${n}`; pintar(); });
+  // Las pestañas son Ticket 1, 2, 3… (los abiertos ahora). El número de venta (folio) se toma solo al cobrar.
   const car = () => tickets[activo].items;
   const ticketActual = () => tickets[activo];
   let ultimaVenta = null;
@@ -312,14 +310,13 @@ export function renderVentas(vista) {
     codigo.focus();
   }
 
-  // Ticket nuevo: toma el siguiente número compartido con el celular (sin esperar para no trabar la caja).
+  // Ticket nuevo: solo una pestaña más; el número de venta se toma al cobrar.
   function nuevoTicket() {
-    numTicket++;
-    const nuevo = { nombre: `Ticket ${numTicket}`, items: [], clienteId: "", mayoreo: false, pendiente: false };
+    const nuevo = { nombre: "", items: [], clienteId: "", mayoreo: false, pendiente: false };
     tickets.push(nuevo);
-    tomarNumeroTicket().then((n) => { nuevo.nombre = `Ticket ${n}`; numTicket = n; pintar(); }).catch(() => {});
     return nuevo;
   }
+  const nombreTicket = (t) => `Ticket ${tickets.indexOf(t) + 1}`;
 
   function pendiente() {
     const t = tickets[activo];
@@ -523,10 +520,10 @@ export function renderVentas(vista) {
     vista.querySelector("#total").textContent = formatoCOP(total);
     vista.querySelector("#rTotal").textContent = formatoCOP(total);
     vista.querySelector("#nprod").textContent = lista.reduce((s, i) => s + i.cantidad, 0);
-    vista.querySelector("#tituloTicket").textContent = `VENTA - ${ticketActual().nombre}${ticketActual().mayoreo ? " (Mayoreo)" : ""}`;
+    vista.querySelector("#tituloTicket").textContent = `VENTA - ${nombreTicket(ticketActual())}${ticketActual().mayoreo ? " (Mayoreo)" : ""}`;
     const cli = clientes.find((c) => c.id === ticketActual().clienteId);
     vista.querySelector("#btnCliente").textContent = cli ? `Cliente: ${cli.nombre}` : "Asignar cliente";
-    pestanas.innerHTML = tickets.map((t, idx) => `<button class="btn sec ${idx === activo ? "activo" : ""}" data-t="${idx}">🧾 ${t.nombre}${t.pendiente ? " (pendiente)" : ""}</button>`).join("");
+    pestanas.innerHTML = tickets.map((t, idx) => `<button class="btn sec ${idx === activo ? "activo" : ""}" data-t="${idx}">🧾 ${nombreTicket(t)}${t.pendiente ? " (pendiente)" : ""}</button>`).join("");
     pestanas.querySelectorAll("button[data-t]").forEach((b) => b.addEventListener("click", () => {
       activo = Number(b.dataset.t); seleccion = -1; pintar(); codigo.focus();
     }));
@@ -758,7 +755,7 @@ export function renderVentas(vista) {
         activo = Math.min(activo, tickets.length - 1);
         seleccion = -1;
         pintar();
-        ultima.textContent = `Venta #${venta.id.slice(0, 6)} registrada · ${cambio > 0 ? "cambio " + formatoCOP(cambio) : "sin cambio"}`;
+        ultima.textContent = `${venta.ticket ? "Ticket " + venta.ticket : "Venta #" + venta.id.slice(0, 6)} registrado · ${cambio > 0 ? "cambio " + formatoCOP(cambio) : "sin cambio"}`;
         codigo.focus();
       } catch (e2) {
         err.textContent = e2.message;
@@ -789,6 +786,8 @@ export function renderVentas(vista) {
 
     const ventaRef = doc(collection(db, "ventas"));
     ventaId = ventaRef.id;
+    // Número de venta (folio) compartido con el celular: se toma ahora, al cobrar. Sin internet sale de la PC.
+    const folio = await tomarNumeroTicket().catch(() => null);
     const datosVenta = {
       items: items.map((i) => ({
         productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, departamento: i.departamento || "Sin Departamento",
@@ -797,7 +796,7 @@ export function renderVentas(vista) {
       total, ganancia, cambio, impuesto,
       metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, recibido: pago.recibido,
       clienteId: cliente?.id || "", clienteNombre: cliente?.nombre || "",
-      origen: "pc", ticket: Number(String(ticketActual().nombre).replace(/\D/g, "")) || null, cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
+      origen: "pc", ticket: folio, cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
     };
     const movimiento = (it, ex) => ({
       productoId: it.productoId, tipo: "venta", cantidad: it.cantidad, sentido: "−",
@@ -868,7 +867,7 @@ export function renderVentas(vista) {
       }
     }
 
-    const venta = { id: ventaId, total, cambio, recibido: pago.recibido, metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, dia, items, impuesto, cajero: window.__cajero?.nombre || "", fechaTexto: fechaHoraTexto() };
+    const venta = { id: ventaId, ticket: folio, total, cambio, recibido: pago.recibido, metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, dia, items, impuesto, cajero: window.__cajero?.nombre || "", fechaTexto: fechaHoraTexto() };
     // Respaldo local en la PC (Documentos\mitienda-respaldos\AAAA-MM-DD).
     await window.mitienda?.guardarRespaldo?.(`venta-${ventaId}.json`, { ...venta, fechaTexto: fechaHoraTexto() });
     return venta;

@@ -27,7 +27,7 @@ export function iniciarLAN() {
   onSnapshot(collection(db, "cajas"), (s) => lan.extras({ cajas: s.docs.filter((d) => d.data().activa !== false).map((d) => d.id) }), () => {});
 
   lan.alPedido(async ({ ruta, cuerpo, cajaId }) => {
-    if (ruta === "ticket") return { n: await tomarNumeroTicket() };
+    if (ruta === "ticket") return { n: null }; // ya no se reservan números al abrir la caja
     if (ruta === "venta") return guardarVenta(cuerpo, cajaId);
     if (ruta === "ventas-dia") {
       const q = query(collection(db, "ventas"), where("dia", "==", cuerpo.dia || hoyISO()));
@@ -51,8 +51,11 @@ async function guardarVenta(v, cajaId) {
   const ref = doc(db, "ventas", String(v.id));
   const ya = await getDocFromCache(ref).catch(() => null);
   if (ya?.exists()) return { ok: true, repetida: true };
+  // El número de venta se toma aquí, en la PC, al recibir la venta del celular (así no hay números saltados)
+  const folio = v.ticket || await tomarNumeroTicket().catch(() => null);
   const b = writeBatch(db);
   const { creadoMs, ...resto } = v;
+  resto.ticket = folio;
   b.set(ref, { ...resto, cajaId, origen: "celular", creado: serverTimestamp(), creadoCelular: creadoMs || Date.now() });
   for (const it of v.items) {
     if (!it.productoId) continue;
@@ -66,5 +69,5 @@ async function guardarVenta(v, cajaId) {
     });
   }
   b.commit().catch(() => {}); // queda en la copia de la PC; se sube en la subida de la noche
-  return { ok: true };
+  return { ok: true, ticket: folio };
 }

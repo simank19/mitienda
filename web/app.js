@@ -96,8 +96,7 @@ async function iniciar() {
   try { localStorage.setItem("mitiendaCaja", cajaId); } catch {}
   // Deja la dirección limpia con el código, para que al recargar o crear acceso directo siga siendo la caja.
   if (params.get("caja") !== cajaId) history.replaceState(null, "", `${location.pathname}?caja=${encodeURIComponent(cajaId)}`);
-  // Número del ticket que se abre en el celular: sale del contador compartido con la PC.
-  tomarNumeroTicket().then((n) => { numTicket = n; pintar(); }).catch(() => {});
+
   onSnapshot(collection(db, "productos"), (snap) => {
     productos = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.activo !== false);
     pintar();
@@ -128,7 +127,6 @@ async function iniciarLAN() {
     if (e.status === 403) { try { localStorage.removeItem("mitiendaCaja"); } catch {} app.innerHTML = `<div class="aviso">Esta caja no está activa en la PC. Genera un nuevo QR desde la PC.</div>`; return; }
   }
   await sincronizarPC();
-  pedirPC("ticket", {}).then((r) => { if (r.n) { numTicket = r.n; localStorage.setItem("mitiendaTicket", String(numTicket)); pintar(); } }).catch(() => {});
   setInterval(sincronizarPC, 10000);
 }
 async function sincronizarPC() {
@@ -149,7 +147,10 @@ async function sincronizarPC() {
 }
 async function enviarCola() {
   while (cola.length) {
-    try { await pedirPC("venta", cola[0]); cola.shift(); guardarCola(); pcOk = true; }
+    try {
+      const r = await pedirPC("venta", cola[0]); cola.shift(); guardarCola(); pcOk = true;
+      if (r.ticket && !r.repetida) { const a = document.querySelector(".ok"); if (a && /PC le pone/.test(a.textContent)) a.textContent = a.textContent.replace(/^Venta registrada/, `Ticket ${r.ticket} registrado`).replace(" La PC le pone el número de ticket.", ""); }
+    }
     catch (e) { pcOk = e.status ? true : false; break; }
   }
   pintarEstadoPC();
@@ -169,7 +170,7 @@ function pintar() {
     ${lan ? `<div style="text-align:right;margin:-4px 0 6px"><span id="estadoPC" style="font-size:12px;padding:3px 10px;border-radius:999px"></span></div>`
       : (cajaId ? `<p style="font-size:12px;color:var(--suave);margin:0 0 6px">Para vender sin internet, escanea otra vez el QR de la PC (📷 QR en el panel).</p>` : "")}
     <div style="display:flex;align-items:center;gap:6px;margin:0 0 8px">
-      <div style="font-size:17px;font-weight:700;flex:1">🧾 Ticket ${numTicket}</div>
+      <div style="font-size:17px;font-weight:700;flex:1">🧾 Venta nueva</div>
       <button id="verVentas" class="btn sec" style="padding:8px 10px;font-size:13px">Ventas y devoluciones</button>
       <button id="salirCaja" class="btn sec" style="padding:8px 10px;font-size:13px">Salir de caja</button>
     </div>
@@ -327,7 +328,7 @@ async function escanear(onCodigo) {
 
 // Cobro: descuenta inventario, guarda la venta y sus movimientos en un solo lote.
 // El lote queda en cola si no hay internet y se envía al reconectar.
-function cobrar(msg) {
+async function cobrar(msg) {
   msg.textContent = "";
   const total = carrito.reduce((s, i) => s + infoLinea(i).importe, 0);
   const metodoPago = pago.metodo;
@@ -348,6 +349,8 @@ function cobrar(msg) {
   const cambio = metodoPago === "efectivo" ? Math.max(0, recibido - total) : 0;
   const ganancia = carrito.reduce((s, i) => s + (infoLinea(i).importe - (Number(i.costo) || 0) * i.cantidad), 0);
   if (lan) return cobrarLAN({ total, ganancia, cambio, metodoPago, recibido, dia });
+  // Número de venta: se toma al cobrar (máx. 3 s; sin internet la venta se guarda sin número)
+  const folio = await Promise.race([tomarNumeroTicket().catch(() => null), new Promise((r) => setTimeout(() => r(null), 3000))]);
   const batch = writeBatch(db);
   const ventaRef = doc(collection(db, "ventas"));
   batch.set(ventaRef, {
@@ -359,7 +362,7 @@ function cobrar(msg) {
     medio: metodoPago === "transferencia" ? pago.medio || "" : "",
     referencia: metodoPago === "transferencia" ? pago.referencia.trim() : "",
     recibido, clienteId: "", clienteNombre: "",
-    origen: "celular", cajaId, ticket: numTicket, dia, fechaTexto: fechaHora(), creado: serverTimestamp(),
+    origen: "celular", cajaId, ticket: folio, dia, fechaTexto: fechaHora(), creado: serverTimestamp(),
   });
   for (const i of carrito) {
     const p = productos.find((x) => x.id === i.productoId);
@@ -372,15 +375,13 @@ function cobrar(msg) {
     });
   }
   batch.commit(); // no se espera: sin internet queda en cola y se envía al reconectar
-  const ticketCobrado = numTicket;
-  // El siguiente ticket toma el siguiente número compartido (sin esperar para no trabar el cobro sin internet).
-  tomarNumeroTicket().then((n) => { numTicket = n; pintar(); }).catch(() => { numTicket = ticketCobrado + 1; pintar(); });
+  const ticketCobrado = folio;
   carrito = [];
   Object.assign(pago, { metodo: "efectivo", recibido: "", referencia: "" });
   pintar();
   const aviso = document.createElement("p");
   aviso.className = "ok";
-  aviso.textContent = `Ticket ${ticketCobrado} registrado${cambio ? ` · cambio ${formato(cambio)}` : ""}. Se sincroniza con la PC.`;
+  aviso.textContent = `${ticketCobrado ? "Ticket " + ticketCobrado : "Venta"} registrada${cambio ? ` · cambio ${formato(cambio)}` : ""}. Se sincroniza con la PC.`;
   app.prepend(aviso);
   setTimeout(() => aviso.remove(), 5000);
 }
@@ -396,22 +397,19 @@ function cobrarLAN({ total, ganancia, cambio, metodoPago, recibido, dia }) {
     total, ganancia, cambio, metodo: metodoPago,
     medio: metodoPago === "transferencia" ? pago.medio || "" : "",
     referencia: metodoPago === "transferencia" ? pago.referencia.trim() : "",
-    recibido, clienteId: "", clienteNombre: "", ticket: numTicket, dia, fechaTexto: fechaHora(), creadoMs: Date.now(),
+    recibido, clienteId: "", clienteNombre: "", ticket: null, dia, fechaTexto: fechaHora(), creadoMs: Date.now(),
   });
   guardarCola();
   // Existencias en el celular de una vez (la PC confirma al sincronizar)
   for (const i of carrito) { const p = productos.find((x) => x.id === i.productoId); if (p) p.existencia = (p.existencia || 0) - i.cantidad; }
-  const ticketCobrado = numTicket;
-  numTicket = ticketCobrado + 1;
-  localStorage.setItem("mitiendaTicket", String(numTicket));
-  pedirPC("ticket", {}).then((r) => { if (r.n) { numTicket = r.n; localStorage.setItem("mitiendaTicket", String(numTicket)); pintar(); } }).catch(() => {});
+  const ticketCobrado = null; // el número lo pone la PC al recibir la venta
   carrito = [];
   Object.assign(pago, { metodo: "efectivo", recibido: "", referencia: "" });
   pintar();
   enviarCola();
   const aviso = document.createElement("p");
   aviso.className = "ok";
-  aviso.textContent = `Ticket ${ticketCobrado} registrado${cambio ? ` · cambio ${formato(cambio)}` : ""}.`;
+  aviso.textContent = `Venta registrada${cambio ? ` · cambio ${formato(cambio)}` : ""}. La PC le pone el número de ticket.`;
   app.prepend(aviso);
   setTimeout(() => aviso.remove(), 5000);
 }
