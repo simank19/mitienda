@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld("mitienda", {
     productos: (cambios, quitados, completo) => ipcRenderer.invoke("lan:productos", cambios, quitados, completo),
     extras: (e) => ipcRenderer.invoke("lan:extras", e),
     info: () => ipcRenderer.invoke("lan:info"),
+    permitirFirewall: () => ipcRenderer.invoke("lan:firewall"),
     alPedido: (fn) => ipcRenderer.on("lan:pedido", async (_e, p) => {
       let r;
       try { r = await fn(p); } catch (err) { r = { error: err?.message || String(err) }; }

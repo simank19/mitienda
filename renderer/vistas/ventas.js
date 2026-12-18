@@ -553,6 +553,9 @@ export function renderVentas(vista) {
         <p style="margin:8px 0 4px">${pc ? `Red local: <b>${pc}</b>` : "<span style='color:var(--alerta)'>La PC no está conectada a ninguna red wifi o cable</span>"}</p>
         <p id="conectados" style="margin:4px 0;color:var(--ok)"></p>
         <p style="font-size:13px;color:var(--suave)">Escanea el QR desde la app mitienda del celular (📷 QR). El celular y la PC deben estar en la misma red wifi; no hace falta internet.</p>
+        <p style="font-size:13px;margin:6px 0">¿El celular dice «Sin PC»? Windows puede estar bloqueando la conexión:</p>
+        <button class="btn sec" id="firewallQR" type="button">Permitir el celular en el firewall de Windows</button>
+        <p id="firewallMsg" style="font-size:13px;margin:6px 0"></p>
         <button class="btn" id="cerrarQR" style="margin-top:8px">Cerrar</button>
       </div>`;
     document.body.appendChild(dlg);
@@ -563,6 +566,12 @@ export function renderVentas(vista) {
       if (el) el.textContent = n ? `${n} celular${n > 1 ? "es" : ""} conectado${n > 1 ? "s" : ""}` : "";
     }, 3000);
     dlg.querySelector("#cerrarQR").addEventListener("click", () => dlg.close());
+    dlg.querySelector("#firewallQR").addEventListener("click", async () => {
+      const m = dlg.querySelector("#firewallMsg");
+      m.textContent = "Windows te va a pedir permiso: elige «Sí».";
+      const r = await window.mitienda?.lan?.permitirFirewall?.().catch(() => null);
+      m.textContent = r?.ok ? "Listo: el celular ya puede conectarse. En el celular, cierra y abre la app." : "No se pudo: " + (r?.error || "esta versión no lo permite");
+    });
     dlg.addEventListener("close", () => { clearInterval(vivo); dlg.remove(); });
     dlg.showModal();
   }

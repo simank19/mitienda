@@ -54,6 +54,20 @@ function iniciarServidorLAN(win) {
   });
   ipcMain.handle("lan:extras", (_e, e) => { extras = { ...extras, ...e }; rev++; });
   ipcMain.handle("lan:respuesta", (_e, id, r) => { esperando.get(id)?.(r); esperando.delete(id); });
+  // Abre el puerto en el firewall de Windows (pide permiso de administrador con la ventana de Windows).
+  // Hace falta cuando Windows no preguntó por «Redes privadas» y bloqueó al celular sin avisar.
+  ipcMain.handle("lan:firewall", () => new Promise((resolve) => {
+    if (process.platform !== "win32") return resolve({ ok: false, error: "Solo en Windows" });
+    const { execFile } = require("child_process");
+    // Un solo permiso de administrador para las tres reglas (cmd /c … & …)
+    const cmd = [
+      `netsh advfirewall firewall delete rule name="mitienda caja celular"`,
+      `netsh advfirewall firewall add rule name="mitienda caja celular" dir=in action=allow protocol=TCP localport=${PUERTO} profile=any`,
+      `netsh advfirewall firewall add rule name="mitienda caja celular" dir=in action=allow program="${process.execPath}" profile=any`,
+    ].join(" & ");
+    const reglas = `Start-Process cmd -ArgumentList '/c ${cmd.replace(/'/g, "''")}' -Verb RunAs -Wait -WindowStyle Hidden`;
+    execFile("powershell.exe", ["-NoProfile", "-Command", reglas], { windowsHide: true }, (err) => resolve(err ? { ok: false, error: "No se dio el permiso" } : { ok: true }));
+  }));
   ipcMain.handle("lan:info", () => ({
     ips: ipsLocales(), puerto: PUERTO,
     conectados: [...vistos.entries()].filter(([, t]) => Date.now() - t < 60000).map(([c]) => c),
