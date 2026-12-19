@@ -191,7 +191,7 @@ ipcMain.handle("impresion:imprimir", (_evento, html, impresora, ancho) => new Pr
   const reenfocar = () => { try { if (principal && !principal.isDestroyed()) { principal.focus(); _evento.sender.focus(); } } catch {} };
   const resolve = (v) => { reenfocar(); resolve0(v); };
   const reject = (e) => { reenfocar(); reject0(e); };
-  const w = new BrowserWindow({ show: false, focusable: false, webPreferences: { sandbox: true } });
+  const w = new BrowserWindow({ show: false, focusable: !impresora, webPreferences: { sandbox: true } });
   w.webContents.once("did-fail-load", () => {
     w.close();
     reject(new Error("No se pudo preparar el ticket."));
