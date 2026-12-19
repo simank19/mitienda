@@ -27,7 +27,7 @@ const params = new URLSearchParams(location.search);
 const leerGuardada = () => { try { return localStorage.getItem("mitiendaCaja"); } catch { return null; } };
 const cajaId = params.get("caja") || (params.has("panel") ? null : leerGuardada());
 // Dirección de la PC en la red local (viene en el QR). Con ella la caja trabaja solo por wifi, sin internet.
-const pcAddr = (() => { const p = params.get("pc"); try { if (p) localStorage.setItem("mitiendaPC", p); return p || localStorage.getItem("mitiendaPC"); } catch { return p; } })();
+let pcAddr = (() => { const p = params.get("pc"); try { if (p) localStorage.setItem("mitiendaPC", p); return p || localStorage.getItem("mitiendaPC"); } catch { return p; } })();
 const lan = !!(cajaId && pcAddr);
 let pcOk = null; // null = aún no sabe, true/false = respondió o no
 const cola = (() => { try { return JSON.parse(localStorage.getItem("mitiendaCola") || "[]"); } catch { return []; } })();
@@ -142,8 +142,41 @@ async function sincronizarPC() {
     await enviarCola();
     clearTimeout(guardarTimer);
     guardarTimer = setTimeout(() => { try { localStorage.setItem("mitiendaDatosPC", JSON.stringify({ productos, promos, config, rev })); } catch {} }, 2000);
-  } catch { pcOk = false; }
+  } catch { pcOk = false; fallosPC++; if (fallosPC >= 2) buscarPCenRed(); }
+  if (pcOk) fallosPC = 0;
   if (!document.querySelector("#video:not([hidden])")) pintarEstadoPC();
+}
+// Si la PC cambió de dirección en el wifi (el router le da otra IP al reiniciar), el celular la busca
+// solo en la misma red (x.x.x.1 a x.x.x.254, puerto 8787) y guarda la nueva dirección.
+let fallosPC = 0, buscandoPC = false, ultimaBusqueda = 0;
+async function buscarPCenRed() {
+  if (buscandoPC || Date.now() - ultimaBusqueda < 60000) return;
+  const m = String(pcAddr || "").match(/^(\d+\.\d+\.\d+)\.(\d+):(\d+)$/);
+  if (!m) return;
+  buscandoPC = true; ultimaBusqueda = Date.now();
+  const [, red, propia, puerto] = m;
+  const probar = async (ip) => {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 1500);
+    try {
+      const r = await fetch(`http://${ip}:${puerto}/api/ping`, { headers: { "X-Caja": cajaId }, signal: ctl.signal });
+      const j = await r.json().catch(() => ({}));
+      return r.ok && j.ok ? ip : null;
+    } catch { return null; } finally { clearTimeout(t); }
+  };
+  try {
+    const ips = []; for (let i = 1; i < 255; i++) if (String(i) !== propia) ips.push(`${red}.${i}`);
+    for (let k = 0; k < ips.length; k += 32) {
+      const hallada = (await Promise.all(ips.slice(k, k + 32).map(probar))).find(Boolean);
+      if (hallada) {
+        pcAddr = `${hallada}:${puerto}`;
+        try { localStorage.setItem("mitiendaPC", pcAddr); } catch {}
+        history.replaceState(null, "", `${location.pathname}?caja=${encodeURIComponent(cajaId)}&pc=${encodeURIComponent(pcAddr)}`);
+        fallosPC = 0;
+        sincronizarPC();
+        break;
+      }
+    }
+  } finally { buscandoPC = false; }
 }
 async function enviarCola() {
   while (cola.length) {
