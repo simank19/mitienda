@@ -240,7 +240,10 @@ export function abrirPagoProveedor() {
       <div class="grid-form">
         <label style="grid-column:1/-1">Proveedor<input name="proveedor" list="provPago" required placeholder="Nombre del proveedor" />
           <datalist id="provPago">${proveedores.map((p) => `<option value="${esc(p)}"></option>`).join("")}</datalist></label>
-        <label>Tomé de caja menor (COP)<input name="tomado" type="number" min="0" step="1" placeholder="0" /></label>
+        <label style="grid-column:1/-1">¿De dónde sale la plata?<select name="origen">
+          <option value="caja">De la caja (el efectivo de la venta del día)</option>
+          <option value="menor">De caja menor</option></select></label>
+        <label id="lblTomado">Tomé de caja menor (COP)<input name="tomado" type="number" min="0" step="1" placeholder="0" /></label>
         <label>Le pagué (COP)<input name="pagado" type="number" min="1" step="1" required /></label>
         <label style="grid-column:1/-1">Concepto (opcional)<input name="concepto" placeholder="Ej. Gaseosas factura 1234" /></label>
       </div>
@@ -256,24 +259,30 @@ export function abrirPagoProveedor() {
   const num = (n) => Math.round(Number(v(n).value) || 0);
   const res = dlg.querySelector("#resPago");
   const resumen = () => {
-    const t = num("tomado"), p = num("pagado"), q = t - p;
-    res.innerHTML = `
+    const menor = v("origen").value === "menor";
+    dlg.querySelector("#lblTomado").hidden = !menor;
+    const t = menor ? num("tomado") : 0, p = num("pagado"), q = t - p;
+    res.innerHTML = !menor ? `
+      <div style="display:flex;justify-content:space-between"><span>Sale de la caja al proveedor</span><b style="color:var(--alerta)">− ${formatoCOP(p)}</b></div>
+      <div style="color:var(--suave)">Se resta del efectivo de la caja (aparece en el corte como salida).</div>` : `
       <div style="display:flex;justify-content:space-between"><span>Entra a la caja</span><b style="color:var(--ok)">+ ${formatoCOP(t)}</b></div>
       <div style="display:flex;justify-content:space-between"><span>Sale al proveedor</span><b style="color:var(--alerta)">− ${formatoCOP(p)}</b></div>
       <div style="display:flex;justify-content:space-between;border-top:1px solid var(--borde);padding-top:4px"><span>Queda en la caja</span><b>${q >= 0 ? "+ " : "− "}${formatoCOP(Math.abs(q))}</b></div>`;
   };
   dlg.addEventListener("input", resumen);
+  dlg.addEventListener("change", resumen);
   resumen();
   dlg.querySelector("#ok").addEventListener("click", () => {
     const proveedor = v("proveedor").value.trim();
-    const tomado = num("tomado"), pagado = num("pagado");
+    const menor = v("origen").value === "menor";
+    const tomado = menor ? num("tomado") : 0, pagado = num("pagado");
     const concepto = v("concepto").value.trim();
     if (!proveedor || pagado <= 0) { dlg.querySelector("#err").textContent = "Escribe el proveedor y cuánto le pagaste."; return; }
     const base = { cajero: window.__cajero?.nombre || "", dia: hoyISO(), fechaTexto: fechaHoraTexto(), creado: serverTimestamp() };
     // Sin await: funciona en modo local o sin internet (se sube en la noche)
     if (tomado > 0) addDoc(collection(db, "caja_movimientos"), { ...base, tipo: "entrada", monto: tomado, concepto: `De caja menor para pagar a ${proveedor}`, cajaMenor: true }).catch(() => {});
-    addDoc(collection(db, "caja_movimientos"), { ...base, tipo: "salida", monto: pagado, concepto: `Pago a proveedor ${proveedor}${concepto ? ` · ${concepto}` : ""}`, pagoProveedor: true }).catch(() => {});
-    addDoc(collection(db, "pagos_proveedores"), { ...base, proveedor, tomado, pagado, concepto, mes: hoyISO().slice(0, 7), anio: hoyISO().slice(0, 4) }).catch(() => {});
+    addDoc(collection(db, "caja_movimientos"), { ...base, tipo: "salida", monto: pagado, concepto: `Pago a proveedor ${proveedor}${concepto ? ` · ${concepto}` : ""}${menor ? " (caja menor)" : " (de la caja)"}`, pagoProveedor: true }).catch(() => {});
+    addDoc(collection(db, "pagos_proveedores"), { ...base, proveedor, origen: menor ? "caja menor" : "caja", tomado, pagado, concepto, mes: hoyISO().slice(0, 7), anio: hoyISO().slice(0, 4) }).catch(() => {});
     try { localStorage.setItem("mitienda.proveedores", JSON.stringify([...new Set([proveedor, ...proveedores])].slice(0, 200))); } catch {}
     dlg.close();
   });

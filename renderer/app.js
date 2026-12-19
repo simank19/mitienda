@@ -453,7 +453,14 @@ new MutationObserver(() => {
   if (!act) return;
   let version = "";
   const esc = (t) => String(t ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
-  act.alEstado((e) => {
+  // Botón «Buscar actualizaciones» (menú Turno)
+  document.getElementById("btnBuscarAct")?.addEventListener("click", () => {
+    cerrarDesplegables();
+    Promise.resolve(act.buscar?.()).catch(() => pintarAviso({ fase: "error", mensaje: "Solo funciona en la app instalada." }));
+  });
+  let quitar = null;
+  act.alEstado((e) => pintarAviso(e));
+  function pintarAviso(e) {
     if (e.version) version = e.version;
     let d = document.getElementById("avisoActPC");
     if (!d) {
@@ -470,6 +477,13 @@ new MutationObserver(() => {
         <button class="btn sec" id="actLuego" title="Se instala sola al cerrar mitienda">Al cerrar</button>`;
       d.querySelector("#actYa").onclick = () => act.instalar();
       d.querySelector("#actLuego").onclick = () => d.remove();
+    } else if (e.fase === "buscando") {
+      d.innerHTML = `<span>Buscando actualizaciones… (versión actual ${esc(e.actual || "")})</span>`;
+    } else if (e.fase === "aldia" || e.fase === "error") {
+      d.innerHTML = e.fase === "aldia" ? `<span>✓ mitienda está al día (versión ${esc(e.actual || "")})</span>` : `<span>${esc(e.mensaje || "No se pudo revisar")}</span>`;
+      clearTimeout(quitar); quitar = setTimeout(() => d.remove(), 5000);
+      return;
     }
-  });
+    clearTimeout(quitar);
+  }
 })();

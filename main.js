@@ -85,7 +85,7 @@ ipcMain.handle("respaldo:ultimo", async () => {
 ipcMain.handle("ventana:reenfocar", (evento) => {
   const w = BrowserWindow.fromWebContents(evento.sender);
   if (!w) return;
-  w.blur(); w.focus(); evento.sender.focus();
+  w.blur(); traerAlFrente(w);
 });
 ipcMain.handle("ventana:minimizar", (evento) => {
   BrowserWindow.fromWebContents(evento.sender)?.minimize();
@@ -169,7 +169,30 @@ const SCRIPT_RAW_PRINT = [
 ].join("\r\n");
 
 // Abre el cajón de dinero: el pulso ESC p 0 25 250 sale por el puerto del cajón de la impresora.
-ipcMain.handle("impresion:cajon", (_evento, impresora) => new Promise((resolve, reject) => {
+// Al imprimir o abrir el cajón (PowerShell), Windows le quitaba el teclado a mitienda y el lector de
+// códigos escribía en ninguna parte. Durante unos segundos, si la ventana pierde el foco, se recupera sola.
+function traerAlFrente(w) {
+  try {
+    if (!w || w.isDestroyed()) return;
+    if (w.isMinimized()) return;
+    w.setAlwaysOnTop(true); w.focus(); w.webContents.focus(); w.setAlwaysOnTop(false);
+  } catch {}
+}
+const proteccionFoco = new WeakMap();
+function protegerFoco(w, ms = 5000) {
+  if (!w || w.isDestroyed()) return;
+  proteccionFoco.set(w, Date.now() + ms);
+  if (w.__protegeFoco) return;
+  w.__protegeFoco = true;
+  w.on("blur", () => {
+    if (Date.now() < (proteccionFoco.get(w) || 0)) setTimeout(() => traerAlFrente(w), 120);
+  });
+}
+ipcMain.handle("impresion:cajon", (_evento, impresora) => new Promise((resolve0, reject0) => {
+  const principal = BrowserWindow.fromWebContents(_evento.sender);
+  protegerFoco(principal);
+  const resolve = (v) => { traerAlFrente(principal); resolve0(v); };
+  const reject = (e) => { traerAlFrente(principal); reject0(e); };
   if (process.platform !== "win32") return reject(new Error("La apertura del cajón solo funciona en Windows."));
   if (!impresora) return reject(new Error("Elige la impresora de tickets en Configuración."));
   const dir = app.getPath("userData");
@@ -188,7 +211,8 @@ ipcMain.handle("impresion:cajon", (_evento, impresora) => new Promise((resolve, 
 ipcMain.handle("impresion:imprimir", (_evento, html, impresora, ancho) => new Promise((resolve0, reject0) => {
   // Al cerrar la ventana oculta de impresión, Windows dejaba la principal sin teclado: se le devuelve el foco
   const principal = BrowserWindow.fromWebContents(_evento.sender);
-  const reenfocar = () => { try { if (principal && !principal.isDestroyed()) { principal.focus(); _evento.sender.focus(); } } catch {} };
+  if (impresora) protegerFoco(principal); // con diálogo de impresión no se le quita el foco al diálogo
+  const reenfocar = () => traerAlFrente(principal);
   const resolve = (v) => { reenfocar(); resolve0(v); };
   const reject = (e) => { reenfocar(); reject0(e); };
   const w = new BrowserWindow({ show: false, focusable: !impresora, webPreferences: { sandbox: true } });
@@ -243,8 +267,11 @@ function activarActualizaciones(win) {
   autoUpdater.on("download-progress", (p) => avisar({ fase: "descargando", porcentaje: Math.round(p.percent || 0) }));
   autoUpdater.on("update-downloaded", (info) => avisar({ fase: "lista", version: info.version }));
   ipcMain.handle("act:instalar", () => autoUpdater.quitAndInstall());
-  ipcMain.handle("act:buscar", () => buscar());
-  autoUpdater.on("error", (err) => console.warn("Actualización:", err?.message));
+  ipcMain.handle("act:buscar", () => { manual = true; avisar({ fase: "buscando", actual: app.getVersion() }); return buscar(); });
+  let manual = false;
+  autoUpdater.on("update-not-available", () => { if (manual) avisar({ fase: "aldia", actual: app.getVersion() }); manual = false; });
+  autoUpdater.on("update-available", () => { manual = false; });
+  autoUpdater.on("error", (err) => { console.warn("Actualización:", err?.message); if (manual) avisar({ fase: "error", mensaje: "No se pudo revisar. ¿Hay internet?" }); manual = false; });
   const buscar = () => autoUpdater.checkForUpdates().catch((err) => console.warn("Actualización:", err?.message));
   buscar();
   autoUpdater.autoInstallOnAppQuit = true; // si eliges «Después», se instala sola al cerrar

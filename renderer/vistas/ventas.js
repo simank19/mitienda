@@ -159,7 +159,18 @@ export function renderVentas(vista) {
     document.removeEventListener("keydown", onKey);
     vista.removeEventListener("focusout", volverAlCodigo);
     vista.removeEventListener("pointerdown", marcarMouse, true);
+    window.removeEventListener("focus", alVolverVentana);
   };
+  // Cuando la ventana recupera el foco (tras imprimir, el cajón u otra app), el cursor vuelve al código
+  function alVolverVentana() {
+    setTimeout(() => {
+      const el = document.activeElement;
+      if (!codigo.isConnected || document.querySelector("dialog[open]")) return;
+      if (el && el !== document.body && el !== codigo && el.matches("input, select, textarea")) return;
+      codigo.focus({ preventScroll: true });
+    }, 30);
+  }
+  window.addEventListener("focus", alVolverVentana);
   // F11: mayoreo. F12: cobra e imprime el ticket (lo maneja app.js).
   window.__cobrar = (conTicket) => {
     if (!conTicket && car().length) abrirCajon();
@@ -307,7 +318,7 @@ export function renderVentas(vista) {
 
   function abrirCajon() {
     window.mitienda?.impresion?.cajon?.(window.__config?.impresora || "")
-      .catch((err) => toastMsg(err.message));
+      .catch((err) => toastMsg(err.message)).finally(trasVenta);
   }
 
   function imprimirVenta(v) {
