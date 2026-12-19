@@ -1,6 +1,9 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 // Puente seguro: la pantalla solo puede pedir respaldos, controlar la ventana e imprimir tickets.
+// Errores de la pantalla al registro de fallas
+window.addEventListener("error", (e) => ipcRenderer.send("registro:error", `${e.message} @ ${e.filename}:${e.lineno}`));
+window.addEventListener("unhandledrejection", (e) => ipcRenderer.send("registro:error", "Promesa: " + (e.reason?.stack || e.reason)));
 contextBridge.exposeInMainWorld("mitienda", {
   guardarRespaldo: (nombre, datos) => ipcRenderer.invoke("respaldo:guardar", nombre, datos),
   ventana: {

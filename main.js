@@ -254,6 +254,17 @@ ipcMain.handle("impresion:imprimir", (_evento, html, impresora, ancho) => {
   return imprimirEn(w, html, impresora, ancho).finally(() => { if (!w.isDestroyed()) w.close(); traerAlFrente(principal); });
 });
 
+// Registro de fallas: Documentos\mitienda-registro.txt (para saber qué pasó si la app se bloquea o se cierra)
+function registrar(texto) {
+  try {
+    const f = path.join(app.getPath("documents"), "mitienda-registro.txt");
+    try { if (fs.statSync(f).size > 2_000_000) fs.renameSync(f, f + ".anterior"); } catch {}
+    fs.appendFileSync(f, `${new Date().toLocaleString("es-CO")} · v${app.getVersion()} · ${texto}\n`);
+  } catch {}
+}
+process.on("uncaughtException", (e) => registrar("Error en el programa: " + (e?.stack || e)));
+ipcMain.on("registro:error", (_e, texto) => registrar("Pantalla: " + String(texto).slice(0, 2000)));
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1366,
@@ -273,6 +284,14 @@ function createWindow() {
   pedirRespaldoAntesDeSalir(win);
   // La ventana oculta de impresión no debe dejar la app abierta
   win.on("closed", () => { if (ventanaImpresion && !ventanaImpresion.isDestroyed()) ventanaImpresion.destroy(); });
+  // Si la pantalla se cae (memoria, error grave) se registra y se vuelve a cargar sola en vez de cerrarse
+  win.webContents.on("render-process-gone", (_e, d) => {
+    registrar(`La pantalla se cayó: ${d.reason} (código ${d.exitCode})`);
+    if (d.reason !== "clean-exit" && !win.isDestroyed()) setTimeout(() => { try { win.reload(); } catch {} }, 800);
+  });
+  win.on("unresponsive", () => registrar("La pantalla dejó de responder (bloqueo)"));
+  win.on("responsive", () => registrar("La pantalla volvió a responder"));
+  app.on("child-process-gone", (_e, d) => { if (d.type !== "Utility" || d.reason !== "clean-exit") registrar(`Proceso ${d.type} terminó: ${d.reason}`); });
   return win;
 }
 
