@@ -1,5 +1,10 @@
 // Símbolo de moneda configurable en Configuración (por defecto $).
 const NF = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 }); // crear el formateador es lento: uno solo
+// Códigos de barras: se comparan solo letras y números. Algunos lectores (o la distribución del teclado)
+// agregan una comilla, tilde, espacio o guion al final, y el producto «no existía».
+export const limpiarCodigo = (c) => String(c ?? "").replace(/[^0-9a-z]/gi, "").toUpperCase();
+export const mismoCodigo = (a, b) => { const x = limpiarCodigo(a); return !!x && x === limpiarCodigo(b); };
+
 export function formatoCOP(valor) {
   const simbolo = window.__config?.simboloMoneda ?? "$";
   return simbolo + NF.format(Number(valor) || 0);

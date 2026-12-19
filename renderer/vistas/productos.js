@@ -3,7 +3,7 @@ import {
 } from "../firestore.js";
 import { db } from "../firebase.js";
 import { TIPOS_PROMO, promoVigente, reglaPromo } from "../promos.js";
-import { formatoCOP, hoyISO, fechaHoraTexto, sumarDias, pintarFilas } from "../util.js";
+import { formatoCOP, hoyISO, fechaHoraTexto, sumarDias, pintarFilas, mismoCodigo, limpiarCodigo } from "../util.js";
 import { costoPromedio, gananciaUnitaria, margenPorcentaje, redondear2 } from "../costos.js";
 import { exportarInventario, importarInventarioDesdeArchivo } from "./excel.js";
 import { registrarMovimiento, abrirAgregar, abrirAjuste } from "./movimientos.js";
@@ -111,7 +111,8 @@ export function renderProductos(vista) {
     const mostrarPapelera = verPapelera.checked;
     const lista = productos.filter((p) => {
       if ((p.activo === false) !== mostrarPapelera) return false;
-      return !t || (p.codigo || "").toLowerCase().includes(t) || (p.descripcion || "").toLowerCase().includes(t);
+      const tc = limpiarCodigo(t);
+      return !t || (tc && limpiarCodigo(p.codigo).includes(tc)) || (p.codigo || "").toLowerCase().includes(t) || (p.descripcion || "").toLowerCase().includes(t);
     });
     pintarFilas(tbody, lista, (p) => {
       let badge = "";
@@ -302,7 +303,7 @@ export function renderProductos(vista) {
     const costo = redondear2(f.get("costo"));
     const precio = redondear2(f.get("precio"));
     const datos = {
-      codigo: String(f.get("codigo") || "").trim(),
+      codigo: String(f.get("codigo") || "").trim().replace(/^[^0-9a-z]+|[^0-9a-z]+$/gi, ""),
       descripcion: String(f.get("descripcion")).trim(),
       departamento: String(f.get("departamento") || "Sin Departamento"),
       unidad: String(f.get("unidad") || "Pieza"),
@@ -344,17 +345,13 @@ export function renderProductos(vista) {
   // Si el código ya existe, no se crea un duplicado: se abre ese producto para modificarlo
   // (y si estaba en la papelera, se recupera).
   function yaExiste(codigo) {
-    const c = String(codigo || "").trim();
+    const c = limpiarCodigo(codigo);
     if (!c || editandoId) return false;
-    const p = productos.find((x) => x.activo !== false && String(x.codigo || "").trim() === c)
-      || productos.find((x) => String(x.codigo || "").trim() === c);
+    // Solo productos activos: si el viejo está en la papelera, se puede crear el nuevo con ese código
+    const p = productos.find((x) => x.activo !== false && mismoCodigo(x.codigo, c));
     if (!p) return false;
-    const enPapelera = p.activo === false;
-    if (enPapelera) updateDoc(doc(db, "productos", p.id), { activo: true, modificado: serverTimestamp() }).catch(() => {});
     cargarEdicion(p);
-    msg.textContent = enPapelera
-      ? `«${p.descripcion}» estaba en la papelera con ese código: ya se recuperó. Cambia lo que necesites y guarda.`
-      : `Ese código ya es de «${p.descripcion}» (precio ${formatoCOP(p.precio || 0)}, existencia ${p.existencia ?? 0}). Lo abrí para modificarlo; para sumar unidades usa Agregar inventario (F4).`;
+    msg.textContent = `Ese código ya es de «${p.descripcion}» (precio ${formatoCOP(p.precio || 0)}, existencia ${p.existencia ?? 0}). Lo abrí para modificarlo; para sumar unidades usa Agregar inventario (F4).`;
     return true;
   }
   form.querySelector("[name=codigo]").addEventListener("change", (e) => yaExiste(e.target.value));
@@ -408,7 +405,12 @@ export function renderProductos(vista) {
       else if (b.dataset.ajuste) abrirAjuste(productos.find((x) => x.id === b.dataset.ajuste));
       else if (b.dataset.kardex) mostrarKardex(b.dataset.kardex);
       else if (b.dataset.eliminar) {
-        if (!confirm("¿Mover este producto a la papelera? Podrás restaurarlo después.")) return;
+        // Dos clics (el confirm de Windows a veces no aparecía y el producto no se borraba)
+        if (b.dataset.confirmar !== "1") {
+          b.dataset.confirmar = "1"; b.textContent = "¿Seguro? Clic otra vez";
+          setTimeout(() => { if (b.isConnected) { delete b.dataset.confirmar; b.textContent = "Eliminar"; } }, 4000);
+          return;
+        }
         await updateDoc(doc(db, "productos", b.dataset.eliminar), { activo: false, eliminadoTexto: fechaHoraTexto(), modificado: serverTimestamp() });
         await registrarMovimiento(b.dataset.eliminar, { tipo: "eliminado", cantidad: 0, motivo: "Movido a papelera" });
       } else if (b.dataset.restaurar) {

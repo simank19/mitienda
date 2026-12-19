@@ -231,7 +231,8 @@ function pintar() {
 
   const agregar = (texto) => {
     msg.textContent = "";
-    const p = productos.find((x) => (x.codigo || "") === String(texto).trim());
+    const lc = (c) => String(c ?? "").replace(/[^0-9a-z]/gi, "").toUpperCase();
+    const p = productos.find((x) => x.activo !== false && lc(x.codigo) && lc(x.codigo) === lc(texto));
     if (!p) { msg.textContent = `No existe el código ${texto}.`; return; }
     const existente = carrito.find((i) => i.productoId === p.id);
     const nuevaCant = (existente?.cantidad || 0) + 1;

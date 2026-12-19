@@ -1,6 +1,6 @@
 import { collection, onSnapshot, query, where, getDocs, doc, updateDoc, serverTimestamp, increment } from "../firestore.js";
 import { db } from "../firebase.js";
-import { formatoCOP, hoyISO, fechaHoraTexto, pintarFilas } from "../util.js";
+import { formatoCOP, hoyISO, fechaHoraTexto, pintarFilas, mismoCodigo } from "../util.js";
 import { gananciaUnitaria, margenPorcentaje } from "../costos.js";
 import { abrirAgregar, abrirAjuste, registrarMovimiento } from "./movimientos.js";
 import { ORDENES, ordenar } from "../ordenProductos.js";
@@ -49,7 +49,7 @@ export function renderInventario(vista) {
     });
   }
   function mostrarEscaneado(codigo) {
-    const p = productos.find((x) => (x.codigo || "") === codigo);
+    const p = productos.find((x) => x.activo !== false && mismoCodigo(x.codigo, codigo));
     if (!codigo) return;
     if (!p) {
       escInfo.innerHTML = `<p class="alerta">No existe un producto con código ${esc(codigo)}.</p>`;

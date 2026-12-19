@@ -3,7 +3,7 @@ import {
 } from "../firestore.js";
 import QRCode from "qrcode";
 import { db, WEB_URL } from "../firebase.js";
-import { formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
+import { formatoCOP, hoyISO, fechaHoraTexto, mismoCodigo } from "../util.js";
 import { gananciaUnitaria } from "../costos.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../promos.js";
 import { htmlTicket } from "../ticket.js";
@@ -486,7 +486,7 @@ export function renderVentas(vista) {
 
   function verificador() {
     const texto = codigo.value.trim();
-    const p = productos.find((x) => (x.codigo || "") === texto);
+    const p = productos.find((x) => x.activo !== false && mismoCodigo(x.codigo, texto)) || productos.find((x) => mismoCodigo(x.codigo, texto));
     const promo = p ? promoVigente(promos, p.id, hoyISO()) : null;
     msg.textContent = p
       ? `${p.descripcion}: ${formatoCOP(p.precio)} · existencia ${p.existencia ?? 0}${promo ? ` · Promoción: ${reglaPromo(promo, formatoCOP)}` : ""}`
@@ -503,7 +503,7 @@ export function renderVentas(vista) {
   function agregarPorCodigo(texto) {
     msg.textContent = "";
     if (!texto) return;
-    const p = productos.find((x) => x.activo !== false && (x.codigo || "") === texto);
+    const p = productos.find((x) => x.activo !== false && mismoCodigo(x.codigo, texto));
     if (!p) {
       msg.textContent = `No existe un producto activo con código ${texto}.`;
       codigo.select();
