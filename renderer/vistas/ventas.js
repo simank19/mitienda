@@ -293,6 +293,17 @@ export function renderVentas(vista) {
   });
 
   function toastMsg(t) { msg.textContent = t; }
+  // Al terminar una venta el cursor vuelve solo a la casilla de código para escanear la siguiente
+  // (varias veces por si la impresión o el cajón le quitan el foco a la ventana).
+  function trasVenta() {
+    const ir = () => {
+      if (!codigo.isConnected || document.querySelector("dialog[open]")) return;
+      if (document.activeElement !== codigo) codigo.focus({ preventScroll: true });
+    };
+    ir();
+    [80, 300, 800, 1600].forEach((ms) => setTimeout(ir, ms));
+    setTimeout(() => { if (!document.hasFocus()) window.mitienda?.ventana?.reenfocar?.().then?.(ir); }, 400);
+  }
 
   function abrirCajon() {
     window.mitienda?.impresion?.cajon?.(window.__config?.impresora || "")
@@ -300,7 +311,8 @@ export function renderVentas(vista) {
   }
 
   function imprimirVenta(v) {
-    window.mitienda?.impresion?.imprimir?.(htmlTicket(v, window.__config), window.__config?.impresora || "", window.__config?.ticketAncho || 80);
+    const r = window.mitienda?.impresion?.imprimir?.(htmlTicket(v, window.__config), window.__config?.impresora || "", window.__config?.ticketAncho || 80);
+    Promise.resolve(r).catch(() => {}).finally(trasVenta);
   }
 
   function cambiarTicket() {
@@ -757,7 +769,7 @@ export function renderVentas(vista) {
         seleccion = -1;
         pintar();
         ultima.textContent = `${venta.ticket ? "Ticket " + venta.ticket : "Venta #" + venta.id.slice(0, 6)} registrado · ${cambio > 0 ? "cambio " + formatoCOP(cambio) : "sin cambio"}`;
-        codigo.focus();
+        trasVenta();
       } catch (e2) {
         err.textContent = e2.message;
       }

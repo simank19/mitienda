@@ -185,8 +185,13 @@ ipcMain.handle("impresion:cajon", (_evento, impresora) => new Promise((resolve, 
     });
 }));
 
-ipcMain.handle("impresion:imprimir", (_evento, html, impresora, ancho) => new Promise((resolve, reject) => {
-  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+ipcMain.handle("impresion:imprimir", (_evento, html, impresora, ancho) => new Promise((resolve0, reject0) => {
+  // Al cerrar la ventana oculta de impresión, Windows dejaba la principal sin teclado: se le devuelve el foco
+  const principal = BrowserWindow.fromWebContents(_evento.sender);
+  const reenfocar = () => { try { if (principal && !principal.isDestroyed()) { principal.focus(); _evento.sender.focus(); } } catch {} };
+  const resolve = (v) => { reenfocar(); resolve0(v); };
+  const reject = (e) => { reenfocar(); reject0(e); };
+  const w = new BrowserWindow({ show: false, focusable: false, webPreferences: { sandbox: true } });
   w.webContents.once("did-fail-load", () => {
     w.close();
     reject(new Error("No se pudo preparar el ticket."));
