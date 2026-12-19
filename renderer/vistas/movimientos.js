@@ -35,8 +35,8 @@ export function abrirAgregar(p) {
       <p>Hay <strong>${p.existencia ?? 0}</strong> · Costo actual ${formatoCOP(p.costo)} · Precio ${formatoCOP(p.precio)}</p>
       <div class="grid-form">
         <label>Cantidad a agregar<input name="cantidad" type="number" min="1" step="1" value="1" required /></label>
-        <label>Costo de compra (COP)<input name="costoCompra" type="number" min="0" step="0.01" value="${p.costo ?? 0}" required /></label>
-        <label>Precio venta (COP)<input name="precio" type="number" min="0" step="1" value="${p.precio ?? 0}" required /></label>
+        <label>Costo de compra (COP)<input name="costoCompra" type="number" min="0" step="any" value="${p.costo ?? 0}" required /></label>
+        <label>Precio venta (COP)<input name="precio" type="number" min="0" step="any" value="${p.precio ?? 0}" required /></label>
       </div>
       <p id="previaAgregar" class="card" style="margin:12px 0"></p>
       <div style="display:flex;gap:8px;justify-content:flex-end">
@@ -87,8 +87,8 @@ export function abrirAjuste(p) {
       <p>Cantidad actual: <strong>${p.existencia ?? 0}</strong></p>
       <div class="grid-form">
         <label>Nueva cantidad<input name="nueva" type="number" min="0" step="1" value="${p.existencia ?? 0}" required /></label>
-        <label>Costo (COP)<input name="costo" type="number" min="0" step="0.01" value="${p.costo ?? 0}" /></label>
-        <label>Precio venta (COP)<input name="precio" type="number" min="0" step="1" value="${p.precio ?? 0}" /></label>
+        <label>Costo (COP)<input name="costo" type="number" min="0" step="any" value="${p.costo ?? 0}" /></label>
+        <label>Precio venta (COP)<input name="precio" type="number" min="0" step="any" value="${p.precio ?? 0}" /></label>
         <label>Motivo del ajuste<input name="motivo" required placeholder="Ej. Conteo físico, merma, daño" /></label>
       </div>
       <p id="previaAjuste" class="card" style="margin:12px 0"></p>

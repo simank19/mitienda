@@ -62,7 +62,7 @@ export function renderCreditos(vista) {
         <h3 style="margin-top:0">Abono de ${esc(c.nombre)}</h3>
         <p>Saldo actual: <strong>${formatoCOP(c.saldo)}</strong></p>
         <div class="grid-form">
-          <label>Monto (COP)<input name="monto" type="number" min="1" step="1" max="${c.saldo}" value="${c.saldo}" required /></label>
+          <label>Monto (COP)<input name="monto" type="number" min="1" step="any" max="${c.saldo}" value="${c.saldo}" required /></label>
           <label>Forma de pago
             <select name="metodo">${METODOS_ABONO.map((m) => `<option value="${m}">${m}</option>`).join("")}</select>
           </label>

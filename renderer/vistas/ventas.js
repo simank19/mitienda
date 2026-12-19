@@ -409,7 +409,7 @@ export function renderVentas(vista) {
         <p style="margin:0 0 10px;opacity:.75">Para vender algo que no está en el inventario. No descuenta existencias.</p>
         <div class="grid-form">
           <label>Descripción<input name="desc" value="${esc(desc0)}" required placeholder="Ej. Bolsa, servicio, artículo suelto" /></label>
-          <label>Precio (COP)<input name="precio" type="number" min="1" step="1" required /></label>
+          <label>Precio (COP)<input name="precio" type="number" min="1" step="any" required /></label>
           <label>Cantidad<input name="cant" type="number" min="1" step="1" value="1" required /></label>
         </div>
         <p class="alerta" id="err"></p>
@@ -646,7 +646,7 @@ export function renderVentas(vista) {
     const filaHTML = (linea) => `
       <div class="linea-pago" style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr auto;gap:6px;align-items:end;margin-bottom:6px">
         <label>Forma<select class="m">${formasHTML()}</select></label>
-        <label>Monto (COP)<input class="monto" type="number" min="0" step="1" value="${linea.monto}" /></label>
+        <label>Monto (COP)<input class="monto" type="number" min="0" step="any" value="${linea.monto}" /></label>
         <label class="solo-transf">Medio<select class="medio">${medios().map((m) => `<option>${m}</option>`).join("")}</select></label>
         <label class="solo-transf">Referencia<input class="ref" value="${esc(linea.referencia || "")}" /></label>
         <label class="solo-efec">Paga con<input class="pagaCon" type="number" min="0" step="1" placeholder="Exacto" /></label>

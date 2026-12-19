@@ -16,7 +16,7 @@ export function abrirMovimientoCaja(tipo) {
     <form method="dialog" class="card" style="min-width:360px">
       <h3 style="margin-top:0">${titulo}</h3>
       <div class="grid-form">
-        <label>Monto (COP)<input name="monto" type="number" min="1" step="1" required /></label>
+        <label>Monto (COP)<input name="monto" type="number" min="1" step="any" required /></label>
         <label>Concepto<input name="concepto" required placeholder="${tipo === "entrada" ? "Ej. Cambio de billetes" : "Ej. Pago de domicilio"}" /></label>
       </div>
       <p class="alerta" id="err"></p>

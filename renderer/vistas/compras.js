@@ -19,7 +19,7 @@ export function renderCompras(vista) {
           <select name="producto" required><option value="">Selecciona…</option></select>
         </label>
         <label>Cantidad<input name="cantidad" type="number" min="1" step="1" value="1" required /></label>
-        <label>Costo unitario (COP)<input name="costo" type="number" min="0" step="0.01" required /></label>
+        <label>Costo unitario (COP)<input name="costo" type="number" min="0" step="any" required /></label>
         <label>Factura o remisión<input name="referencia" /></label>
         <div style="display:flex;align-items:end"><button class="btn" type="submit">Registrar compra</button></div>
       </form>

@@ -12,16 +12,16 @@ export function renderProductos(vista) {
   vista.innerHTML = `
     <h2>Productos</h2>
     <div class="card">
-      <form id="form" class="grid-form">
+      <form id="form" class="grid-form" novalidate>
         <label>Código de barras<input name="codigo" autofocus /></label>
         <label>Descripción<input name="descripcion" required /></label>
         <label>Se vende
           <select name="tipoVenta"><option value="unidad">Por Unidad/Pza</option><option value="granel">A Granel (usa decimales)</option><option value="paquete">Como paquete (kit)</option></select>
         </label>
-        <label>Precio costo (COP)<input name="costo" type="number" min="0" step="0.01" value="0" /></label>
-        <label>Ganancia (%)<input name="ganancia" type="number" min="0" step="0.01" value="20" /></label>
-        <label>Precio venta (COP)<input name="precio" type="number" min="0" step="1" required /></label>
-        <label>Precio mayoreo (COP)<input name="precioMayoreo" type="number" min="0" step="1" value="0" /></label>
+        <label>Precio costo (COP)<input name="costo" type="number" min="0" step="any" value="0" /></label>
+        <label>Ganancia (%)<input name="ganancia" type="number" min="0" step="any" value="20" /></label>
+        <label>Precio venta (COP)<input name="precio" type="number" min="0" step="any" required /></label>
+        <label>Precio mayoreo (COP)<input name="precioMayoreo" type="number" min="0" step="any" value="0" /></label>
         <label>Departamento<select name="departamento">${(window.__config?.departamentos || ["Sin Departamento"]).map((d) => `<option>${esc(d)}</option>`).join("")}</select></label>
         <label>Unidad<select name="unidad">${(window.__config?.unidades || ["Pieza", "Kg", "Litro", "Caja", "Paquete"]).map((u) => `<option>${u}</option>`).join("")}</select></label>
         <label class="fila-ancha"><span><input type="checkbox" name="usaInventario" checked /> Este producto SÍ utiliza inventario.</span></label>
@@ -96,7 +96,8 @@ export function renderProductos(vista) {
     const costo = Number(f.get("costo")) || 0;
     if (e.target.name === "costo" || e.target.name === "ganancia") {
       const g = Number(f.get("ganancia")) || 0;
-      form.querySelector("[name=precio]").value = redondear2(costo * (1 + g / 100));
+      // Precio en pesos enteros (antes quedaba con decimales, p. ej. 7844,4, y el formulario no se guardaba)
+      form.querySelector("[name=precio]").value = Math.round(costo * (1 + g / 100));
     }
     const precio = Number(form.querySelector("[name=precio]").value) || 0;
     previa.textContent = precio
@@ -284,6 +285,11 @@ export function renderProductos(vista) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     msg.textContent = "";
+    // Validación propia con aviso visible (la del navegador bloqueaba sin que se notara)
+    const desc = form.querySelector("[name=descripcion]"), pr = form.querySelector("[name=precio]");
+    if (!desc.value.trim()) { msg.textContent = "Escribe la descripción del producto."; desc.focus(); return; }
+    if (!(Number(pr.value) > 0)) { msg.textContent = "Escribe el precio de venta."; pr.focus(); return; }
+    pr.value = Math.round(Number(pr.value));
     const f = new FormData(form);
     const perecedero = f.get("perecedero") === "si";
     const vencimiento = perecedero ? f.get("vencimiento") : "";
