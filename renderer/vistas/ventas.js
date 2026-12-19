@@ -309,11 +309,19 @@ export function renderVentas(vista) {
   function trasVenta() {
     const ir = () => {
       if (!codigo.isConnected || document.querySelector("dialog[open]")) return;
-      if (document.activeElement !== codigo) codigo.focus({ preventScroll: true });
+      const el = document.activeElement;
+      if (el && el !== codigo && el !== document.body && el.matches("input, select, textarea")) return;
+      if (el !== codigo) codigo.focus({ preventScroll: true });
     };
     ir();
     [80, 300, 800, 1600].forEach((ms) => setTimeout(ir, ms));
-    setTimeout(() => { if (!document.hasFocus()) window.mitienda?.ventana?.reenfocar?.().then?.(ir); }, 400);
+    // Si Windows le quitó el teclado a la ventana, se le devuelve (revisa durante 4 segundos)
+    let n = 0;
+    const vigilar = setInterval(() => {
+      if (++n > 16 || !codigo.isConnected) return clearInterval(vigilar);
+      if (!document.hasFocus()) window.mitienda?.ventana?.reenfocar?.()?.then?.(ir);
+      else ir();
+    }, 250);
   }
 
   function abrirCajon() {

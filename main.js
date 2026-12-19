@@ -208,33 +208,45 @@ ipcMain.handle("impresion:cajon", (_evento, impresora) => new Promise((resolve0,
     });
 }));
 
-ipcMain.handle("impresion:imprimir", (_evento, html, impresora, ancho) => new Promise((resolve0, reject0) => {
-  // Al cerrar la ventana oculta de impresión, Windows dejaba la principal sin teclado: se le devuelve el foco
-  const principal = BrowserWindow.fromWebContents(_evento.sender);
-  if (impresora) protegerFoco(principal); // con diálogo de impresión no se le quita el foco al diálogo
-  const reenfocar = () => traerAlFrente(principal);
-  const resolve = (v) => { reenfocar(); resolve0(v); };
-  const reject = (e) => { reenfocar(); reject0(e); };
-  const w = new BrowserWindow({ show: false, focusable: !impresora, webPreferences: { sandbox: true } });
-  w.webContents.once("did-fail-load", () => {
-    w.close();
-    reject(new Error("No se pudo preparar el ticket."));
-  });
-  w.webContents.once("did-finish-load", () => {
-    w.webContents.print({
-      silent: Boolean(impresora),
-      deviceName: impresora || undefined,
-      printBackground: true,
-      margins: { marginType: "none" },
-      pageSize: { width: Number(ancho) * 1000, height: 600000 }, // micras
-    }, (ok, motivo) => {
-      w.close();
-      if (ok) resolve(true);
-      else reject(new Error(motivo || "Impresión cancelada."));
+// Impresión directa (con impresora elegida): se usa SIEMPRE la misma ventana oculta, que nunca se cierra.
+// Antes se creaba y cerraba una ventana por ticket, y al cerrarla Windows pasaba el teclado a otra app:
+// el cursor ya no volvía a la casilla del código.
+let ventanaImpresion = null;
+let colaImpresion = Promise.resolve();
+function obtenerVentanaImpresion() {
+  if (ventanaImpresion && !ventanaImpresion.isDestroyed()) return ventanaImpresion;
+  ventanaImpresion = new BrowserWindow({ show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true } });
+  return ventanaImpresion;
+}
+function imprimirEn(w, html, impresora, ancho) {
+  return new Promise((resolve, reject) => {
+    const fallo = () => reject(new Error("No se pudo preparar el ticket."));
+    w.webContents.once("did-fail-load", fallo);
+    w.webContents.once("did-finish-load", () => {
+      w.webContents.removeListener("did-fail-load", fallo);
+      w.webContents.print({
+        silent: Boolean(impresora),
+        deviceName: impresora || undefined,
+        printBackground: true,
+        margins: { marginType: "none" },
+        pageSize: { width: Number(ancho) * 1000, height: 600000 }, // micras
+      }, (ok, motivo) => ok ? resolve(true) : reject(new Error(motivo || "Impresión cancelada.")));
     });
+    w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
   });
-  w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
-}));
+}
+ipcMain.handle("impresion:imprimir", (_evento, html, impresora, ancho) => {
+  const principal = BrowserWindow.fromWebContents(_evento.sender);
+  if (impresora) {
+    protegerFoco(principal);
+    const trabajo = colaImpresion.then(() => imprimirEn(obtenerVentanaImpresion(), html, impresora, ancho));
+    colaImpresion = trabajo.catch(() => {});
+    return trabajo.finally(() => traerAlFrente(principal));
+  }
+  // Sin impresora elegida: diálogo de impresión en una ventana temporal
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+  return imprimirEn(w, html, impresora, ancho).finally(() => { if (!w.isDestroyed()) w.close(); traerAlFrente(principal); });
+});
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -253,6 +265,8 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
   pedirRespaldoAntesDeSalir(win);
+  // La ventana oculta de impresión no debe dejar la app abierta
+  win.on("closed", () => { if (ventanaImpresion && !ventanaImpresion.isDestroyed()) ventanaImpresion.destroy(); });
   return win;
 }
 
