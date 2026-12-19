@@ -290,6 +290,7 @@ export function renderProductos(vista) {
     if (!desc.value.trim()) { msg.textContent = "Escribe la descripción del producto."; desc.focus(); return; }
     if (!(Number(pr.value) > 0)) { msg.textContent = "Escribe el precio de venta."; pr.focus(); return; }
     pr.value = Math.round(Number(pr.value));
+    if (yaExiste(form.querySelector("[name=codigo]").value)) return;
     const f = new FormData(form);
     const perecedero = f.get("perecedero") === "si";
     const vencimiento = perecedero ? f.get("vencimiento") : "";
@@ -340,6 +341,24 @@ export function renderProductos(vista) {
   });
 
   // Modificar: carga el producto en el formulario; la existencia se bloquea (se cambia con Ajustes).
+  // Si el código ya existe, no se crea un duplicado: se abre ese producto para modificarlo
+  // (y si estaba en la papelera, se recupera).
+  function yaExiste(codigo) {
+    const c = String(codigo || "").trim();
+    if (!c || editandoId) return false;
+    const p = productos.find((x) => x.activo !== false && String(x.codigo || "").trim() === c)
+      || productos.find((x) => String(x.codigo || "").trim() === c);
+    if (!p) return false;
+    const enPapelera = p.activo === false;
+    if (enPapelera) updateDoc(doc(db, "productos", p.id), { activo: true, modificado: serverTimestamp() }).catch(() => {});
+    cargarEdicion(p);
+    msg.textContent = enPapelera
+      ? `«${p.descripcion}» estaba en la papelera con ese código: ya se recuperó. Cambia lo que necesites y guarda.`
+      : `Ese código ya es de «${p.descripcion}» (precio ${formatoCOP(p.precio || 0)}, existencia ${p.existencia ?? 0}). Lo abrí para modificarlo; para sumar unidades usa Agregar inventario (F4).`;
+    return true;
+  }
+  form.querySelector("[name=codigo]").addEventListener("change", (e) => yaExiste(e.target.value));
+
   function cargarEdicion(p) {
     const set = (n, v) => { form.querySelector(`[name=${n}]`).value = v; };
     set("codigo", p.codigo || "");
