@@ -296,33 +296,34 @@ async function escanear(onCodigo) {
     cont.innerHTML = "";
   };
   cont.querySelector("#cerrarCam").onclick = cerrar;
+  // Se usan los dos lectores a la vez y gana el primero que lea. El nativo (BarcodeDetector) depende de
+  // un modelo de Google que el celular descarga por internet: sin datos no leía nada. ZXing viene dentro
+  // de la app y funciona sin conexión.
+  let nativoActivo = true;
+  const leido = (texto) => {
+    if (cerrado || !texto) return;
+    cerrar();
+    onCodigo(texto);
+  };
+  const reader = new BrowserMultiFormatReader(HINTS_CAMARA, 100);
+  const zx = await reader.decodeFromVideoElement(video, (resultado) => { if (resultado) leido(resultado.getText()); });
+  controles = { stop: () => { nativoActivo = false; try { zx.stop(); } catch {} } };
   if ("BarcodeDetector" in window) {
-    // Lector nativo del navegador: más rápido que ZXing cuando está disponible.
-    const detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "qr_code"] });
-    let activo = true;
-    controles = { stop: () => { activo = false; } };
-    const bucle = async () => {
-      if (!activo || cerrado) return;
-      try {
-        const lectura = await detector.detect(video);
-        if (lectura.length && !cerrado) {
-          cerrar();
-          onCodigo(lectura[0].rawValue);
-          return;
-        }
-      } catch (err) { /* sigue intentando */ }
-      setTimeout(bucle, 60);
-    };
-    bucle();
-  } else {
-    const reader = new BrowserMultiFormatReader(HINTS_CAMARA, 100);
-    controles = await reader.decodeFromVideoElement(video, (resultado) => {
-      if (resultado && !cerrado) {
-        const codigo = resultado.getText();
-        cerrar();
-        onCodigo(codigo);
+    try {
+      const soportados = await window.BarcodeDetector.getSupportedFormats?.() || [];
+      if (soportados.length) {
+        const detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "qr_code"].filter((f) => soportados.includes(f)) });
+        const bucle = async () => {
+          if (!nativoActivo || cerrado) return;
+          try {
+            const lectura = await detector.detect(video);
+            if (lectura.length) return leido(lectura[0].rawValue);
+          } catch { /* sin modelo o sin conexión: queda ZXing */ }
+          setTimeout(bucle, 120);
+        };
+        bucle();
       }
-    });
+    } catch { /* queda ZXing */ }
   }
   if (cerrado) controles.stop();
 }
