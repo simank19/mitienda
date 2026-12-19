@@ -37,6 +37,18 @@ export function renderInventario(vista) {
     e.preventDefault();
     const codigo = escInv.value.trim();
     escInv.value = "";
+    mostrarEscaneado(codigo);
+  });
+  // Suma unidades sin abrir «Agregar» (escáner y lista rápida)
+  async function agregarRapido(p, cant) {
+    const ant = p.existencia || 0;
+    await updateDoc(doc(db, "productos", p.id), { existencia: increment(cant), modificado: serverTimestamp() });
+    await registrarMovimiento(p.id, {
+      tipo: "entrada", cantidad: cant, sentido: "+", existenciaAnterior: ant, existenciaResultante: ant + cant,
+      costoUnitario: p.costo || 0, costoPromedio: p.costo || 0, precioVenta: p.precio || 0, motivo: "Agregar inventario (rápido)",
+    });
+  }
+  function mostrarEscaneado(codigo) {
     const p = productos.find((x) => (x.codigo || "") === codigo);
     if (!codigo) return;
     if (!p) {
@@ -46,12 +58,34 @@ export function renderInventario(vista) {
     escInfo.innerHTML = `<div class="escaner-ficha">
       <strong>${esc(p.descripcion)}</strong>
       <span>Existencia ${p.existencia ?? 0} · Mínimo ${p.minimo ?? 3} · Precio ${formatoCOP(p.precio)} · Precio de compra ${formatoCOP(p.costo ?? 0)}</span>
+      <label style="display:inline-flex;gap:6px;align-items:center">Cantidad + Enter
+        <input id="escCant" type="number" min="1" step="1" placeholder="0" style="width:90px" autocomplete="off" /></label>
       <button class="btn sec" id="escAgregar">Agregar</button>
       <button class="btn sec" id="escAjustar">Ajustar</button>
+      <span id="escOk"></span>
     </div>`;
     escInfo.querySelector("#escAgregar").addEventListener("click", () => abrirAgregar(p));
     escInfo.querySelector("#escAjustar").addEventListener("click", () => abrirAjuste(p));
-  });
+    // Tras escanear, el cursor queda en la cantidad: escribe 10 y Enter, se suman solas.
+    const escCant = escInfo.querySelector("#escCant");
+    escCant.addEventListener("keydown", async (e) => {
+      if (e.key === "Escape") { e.preventDefault(); escCant.value = ""; escInv.focus(); return; }
+      if (e.key !== "Enter") return;
+      e.preventDefault(); e.stopPropagation();
+      const v = escCant.value.trim();
+      escCant.value = "";
+      if (!v) { escInv.focus(); return; }
+      // Si llega un código largo es que escanearon otro producto: se busca ese
+      if (v.length >= 7) { mostrarEscaneado(v); return; }
+      const cant = Math.round(Number(v) || 0);
+      if (cant <= 0) return;
+      const ok = escInfo.querySelector("#escOk");
+      escInv.focus();
+      await agregarRapido(p, cant);
+      if (ok) ok.innerHTML = `<b style="color:#2e7d32">+${cant} ✓ · Existencia ${(p.existencia || 0) + cant}</b>`;
+    });
+    escCant.focus();
+  }
 
   // Mantiene el foco en la casilla de escaneo cuando no se está escribiendo en otro campo.
   // Solo después de un clic (no al moverse con el teclado), así ↑ ↓ y Tab ya no regresan al código de barras.
@@ -149,14 +183,9 @@ export function renderInventario(vista) {
       const cant = Math.round(Number(inp.value) || 0);
       const p = productos.find((x) => x.id === inp.dataset.cant);
       if (!p || cant <= 0) return;
-      const ant = p.existencia || 0;
       inp.value = "";
       inp.placeholder = `+${cant} ✓`;
-      await updateDoc(doc(db, "productos", p.id), { existencia: increment(cant), modificado: serverTimestamp() });
-      await registrarMovimiento(p.id, {
-        tipo: "entrada", cantidad: cant, sentido: "+", existenciaAnterior: ant, existenciaResultante: ant + cant,
-        costoUnitario: p.costo || 0, costoPromedio: p.costo || 0, precioVenta: p.precio || 0, motivo: "Agregar inventario (rápido)",
-      });
+      await agregarRapido(p, cant);
     });
     q.addEventListener("input", () => { tb.dataset.limite = ""; pintar(); });
     panel.querySelector("#orden").addEventListener("change", pintar);

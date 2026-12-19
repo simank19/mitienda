@@ -332,7 +332,8 @@ export function renderVentas(vista) {
   function eliminarSeleccion() {
     if (seleccion < 0 || !car()[seleccion]) return toastMsg("Selecciona un artículo para eliminarlo.");
     car().splice(seleccion, 1);
-    seleccion = -1;
+    // El selector queda en el artículo de arriba (o en el primero si se borró el de arriba del todo)
+    seleccion = car().length ? Math.max(0, seleccion - 1) : -1;
     pintar();
     codigo.focus();
   }
