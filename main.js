@@ -123,7 +123,7 @@ ipcMain.handle("impresion:listar", async (evento) => {
 
 // Envía bytes en crudo a la cola de impresión de Windows (winspool). Sirve para el pulso del cajón ESC/POS.
 const SCRIPT_RAW_PRINT = [
-  "param([string]$Impresora, [string]$Archivo)",
+  "param([string]$Impresora, [string]$Archivo, [string]$Dll)",
   "$src = @\"",
   "using System;",
   "using System.Runtime.InteropServices;",
@@ -163,7 +163,11 @@ const SCRIPT_RAW_PRINT = [
   "  }",
   "}",
   "\"@",
-  "Add-Type -TypeDefinition $src",
+  // Se compila una sola vez a un .dll: compilar en cada apertura del cajón abría el compilador de Windows
+  // (csc.exe), que le quitaba el teclado a mitienda.
+  "if (-not (Test-Path $Dll)) { Add-Type -TypeDefinition $src -OutputAssembly $Dll -OutputType Library }",
+  "Add-Type -Path $Dll",
+  "if (-not $Impresora) { exit 0 }",
   "$bytes = [System.IO.File]::ReadAllBytes($Archivo)",
   "if ([RawPrinterHelper]::SendBytes($Impresora, $bytes)) { exit 0 } else { exit 1 }",
 ].join("\r\n");
@@ -184,8 +188,10 @@ function protegerFoco(w, ms = 5000) {
   proteccionFoco.set(w, Date.now() + ms);
   if (w.__protegeFoco) return;
   w.__protegeFoco = true;
+  let ultimo = 0;
   w.on("blur", () => {
-    if (Date.now() < (proteccionFoco.get(w) || 0)) setTimeout(() => traerAlFrente(w), 120);
+    // Como mucho una vez cada 600 ms, para no pelear con otra ventana en bucle
+    if (Date.now() < (proteccionFoco.get(w) || 0) && Date.now() - ultimo > 600) { ultimo = Date.now(); setTimeout(() => traerAlFrente(w), 120); }
   });
 }
 ipcMain.handle("impresion:cajon", (_evento, impresora) => new Promise((resolve0, reject0) => {
@@ -200,7 +206,7 @@ ipcMain.handle("impresion:cajon", (_evento, impresora) => new Promise((resolve0,
   const bin = path.join(dir, `cajon-${Date.now()}.bin`);
   fs.writeFileSync(ps1, SCRIPT_RAW_PRINT, "utf8");
   fs.writeFileSync(bin, Buffer.from([0x1b, 0x70, 0x00, 0x19, 0xfa]));
-  execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "-Impresora", impresora, "-Archivo", bin],
+  execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", ps1, "-Impresora", impresora, "-Archivo", bin, "-Dll", path.join(dir, "mitienda-raw-v1.dll")],
     { windowsHide: true }, (err) => {
       fs.rm(bin, () => {});
       if (err) reject(new Error("No se pudo abrir el cajón. Revisa que la impresora esté encendida y conectada por USB."));
@@ -292,8 +298,22 @@ function activarActualizaciones(win) {
   setInterval(buscar, 30 * 60 * 1000); // busca cada media hora
 }
 
+// Prepara el .dll del cajón al abrir la app (en segundo plano), para que el primer cobro no compile nada.
+function prepararCajon() {
+  if (process.platform !== "win32") return;
+  try {
+    const dir = app.getPath("userData");
+    const dll = path.join(dir, "mitienda-raw-v1.dll");
+    if (fs.existsSync(dll)) return;
+    const ps1 = path.join(dir, "mitienda-impresion-raw.ps1");
+    fs.writeFileSync(ps1, SCRIPT_RAW_PRINT, "utf8");
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", ps1, "-Impresora", "", "-Archivo", "", "-Dll", dll], { windowsHide: true }, () => {});
+  } catch {}
+}
+
 app.whenReady().then(() => {
   const win = createWindow();
+  setTimeout(prepararCajon, 4000);
   activarActualizaciones(win);
   iniciarServidorLAN(win);
   app.on("activate", () => {

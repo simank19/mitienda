@@ -356,6 +356,21 @@ export function renderProductos(vista) {
   }
   form.querySelector("[name=codigo]").addEventListener("change", (e) => yaExiste(e.target.value));
 
+  // Enter pasa a la siguiente casilla (como Tab). En la última, o en el botón, guarda el producto.
+  form.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (t.tagName === "BUTTON" || t.tagName === "TEXTAREA") return;
+    e.preventDefault();
+    if (t.name === "codigo" && yaExiste(t.value)) return;
+    const campos = [...form.querySelectorAll("input, select")]
+      .filter((el) => !el.disabled && el.type !== "hidden" && el.offsetParent !== null);
+    const i = campos.indexOf(t);
+    const sig = campos[i + 1];
+    if (sig) { sig.focus(); if (sig.select && sig.type !== "checkbox") try { sig.select(); } catch {} }
+    else form.requestSubmit();
+  });
+
   function cargarEdicion(p) {
     const set = (n, v) => { form.querySelector(`[name=${n}]`).value = v; };
     set("codigo", p.codigo || "");
