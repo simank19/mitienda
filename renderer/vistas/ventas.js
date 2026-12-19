@@ -266,7 +266,10 @@ export function renderVentas(vista) {
   vista.querySelector("#btnCajon").addEventListener("click", () => abrirCajon());
   vista.querySelector("#btnVentasDia").addEventListener("click", () => abrirHistorial(imprimirVenta));
   vista.querySelector("#cancelar").addEventListener("click", () => {
+    // Cancelar vacía el ticket; si era pendiente y hay otros, se cierra la pestaña y se va a uno libre
     tickets[activo].items = [];
+    if (tickets[activo].pendiente && tickets.length > 1) { tickets.splice(activo, 1); irATicketLibre(); }
+    else tickets[activo].pendiente = false;
     seleccion = -1;
     msg.textContent = "";
     pintar();
@@ -346,19 +349,28 @@ export function renderVentas(vista) {
   }
 
   // Ticket nuevo: solo una pestaña más; el número de venta se toma al cobrar.
+  // Cada pestaña conserva su número aunque se cobren otras (antes «Ticket 2» pasaba a llamarse «Ticket 1»).
   function nuevoTicket() {
-    const nuevo = { nombre: "", items: [], clienteId: "", mayoreo: false, pendiente: false };
+    const usados = new Set(tickets.map((t) => t.n));
+    let n = 1; while (usados.has(n)) n++;
+    const nuevo = { nombre: "", n, items: [], clienteId: "", mayoreo: false, pendiente: false };
     tickets.push(nuevo);
     return nuevo;
   }
-  const nombreTicket = (t) => `Ticket ${tickets.indexOf(t) + 1}`;
+  tickets.forEach((t, i) => { if (!t.n) t.n = i + 1; });
+  const nombreTicket = (t) => `Ticket ${t.n || tickets.indexOf(t) + 1}`;
+  // Va a un ticket vacío que no esté pendiente (o abre uno nuevo): lo que se escanee nunca cae en un pendiente.
+  function irATicketLibre() {
+    let i = tickets.findIndex((t) => !t.pendiente && !t.items.length);
+    if (i < 0) { nuevoTicket(); i = tickets.length - 1; }
+    activo = i;
+  }
 
   function pendiente() {
     const t = tickets[activo];
     if (!t.items.length) return toastMsg("No hay artículos para dejar pendiente.");
     t.pendiente = true;
-    nuevoTicket();
-    activo = tickets.length - 1;
+    irATicketLibre();
     seleccion = -1;
     pintar();
     codigo.focus();
@@ -787,8 +799,8 @@ export function renderVentas(vista) {
         if (window.__config?.cajonAuto && pagos.some((p) => p.metodo === "efectivo")) abrirCajon();
         dlg.close();
         tickets.splice(activo, 1);
-        if (!tickets.length) nuevoTicket();
-        activo = Math.min(activo, tickets.length - 1);
+        // Tras cobrar se queda en un ticket nuevo/vacío, no salta a un pendiente
+        irATicketLibre();
         seleccion = -1;
         pintar();
         ultima.textContent = `${venta.ticket ? "Ticket " + venta.ticket : "Venta #" + venta.id.slice(0, 6)} registrado · ${cambio > 0 ? "cambio " + formatoCOP(cambio) : "sin cambio"}`;
