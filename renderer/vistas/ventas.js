@@ -809,7 +809,7 @@ export function renderVentas(vista) {
       total, ganancia, cambio, impuesto,
       metodo: pago.metodo, pagos: pago.pagos, medio: pago.medio, referencia: pago.referencia, recibido: pago.recibido,
       clienteId: cliente?.id || "", clienteNombre: cliente?.nombre || "",
-      origen: "pc", ticket: folio, cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creado: serverTimestamp(),
+      origen: "pc", ticket: folio, cajero: window.__cajero?.nombre || "", dia, fechaTexto: fechaHoraTexto(), creadoMs: Date.now(), creado: serverTimestamp(),
     };
     const movimiento = (it, ex) => ({
       productoId: it.productoId, tipo: "venta", cantidad: it.cantidad, sentido: "−",

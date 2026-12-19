@@ -46,6 +46,22 @@ import { devolverVenta } from "../devolucion.js";
 export { devolverVenta };
 
 // Ventas del día y devoluciones: busca por folio o cliente y filtra por día, cajero y crédito.
+// Momento de la venta en milisegundos: sirve aunque la venta aún no haya subido (sin hora del servidor)
+// y para las de Eleventa (creadoISO) o del celular (creadoCelular). Último recurso: el texto «19/12/26, 8:53:58 a. m.».
+export function momentoVenta(v) {
+  const t = v.creado?.toMillis?.() || (typeof v.creado === "number" ? v.creado : 0) || v.creadoMs || v.creadoCelular;
+  if (t) return t;
+  if (v.creadoISO) { const x = Date.parse(v.creadoISO); if (x) return x; }
+  const m = String(v.fechaTexto || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap])?/i);
+  if (m) {
+    let h = +m[4] % 12; if (m[7] && m[7].toLowerCase() === "p") h += 12; else if (!m[7]) h = +m[4];
+    const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
+    return new Date(y, +m[2] - 1, +m[1], h, +m[5], +(m[6] || 0)).getTime();
+  }
+  return 0;
+}
+const horaTexto = (ms) => ms ? new Date(ms).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", second: "2-digit" }) : "";
+
 export function abrirHistorial(imprimir) {
   const dlg = document.createElement("dialog");
   dlg.innerHTML = `
@@ -78,11 +94,40 @@ export function abrirHistorial(imprimir) {
   async function cargar() {
     const snap = await getDocs(query(collection(db, "ventas"), where("dia", "==", dia.value)));
     ventas = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (b.creado?.toMillis?.() ?? 0) - (a.creado?.toMillis?.() ?? 0));
+      .map((v) => ({ ...v, _ms: momentoVenta(v) }))
+      .sort((a, b) => b._ms - a._ms); // la más reciente arriba, todas por hora (también las de Eleventa)
     const cajeros = [...new Set(ventas.map((v) => v.cajero).filter(Boolean))];
     cajero.innerHTML = `<option value="">Todos</option>${cajeros.map((c) => `<option>${esc(c)}</option>`).join("")}`;
     pintar();
   }
+
+  // Productos del ticket, debajo de su fila
+  const abiertas = new Set();
+  function detalle(v) {
+    const items = v.items || [];
+    const filas = items.map((i) => `<tr><td class="num" style="width:70px">${Number(i.cantidad || 0).toLocaleString("es-CO")}</td><td>${esc(i.descripcion || i.nombre || "")}</td>
+      <td class="num">${formatoCOP(i.precio || 0)}</td><td class="num">${formatoCOP(i.importe ?? (i.precio || 0) * (i.cantidad || 0))}</td></tr>`).join("")
+      || `<tr><td colspan="4">Este ticket no tiene productos guardados</td></tr>`;
+    return `<tr class="detalle-venta"><td colspan="7" style="background:var(--bg-secundario, rgba(0,0,0,.04));padding:6px 12px">
+      <table style="width:100%;font-size:14px"><thead><tr><th class="num">Cant.</th><th>Producto</th><th class="num">Precio</th><th class="num">Importe</th></tr></thead><tbody>${filas}</tbody></table>
+      ${v.cambio ? `<div style="color:var(--suave);font-size:13px">Pagó con ${formatoCOP(v.recibido || 0)} · cambio ${formatoCOP(v.cambio)}</div>` : ""}</td></tr>`;
+  }
+  function alternar(id) {
+    if (abiertas.has(id)) abiertas.delete(id); else abiertas.add(id);
+    pintar();
+    tb.querySelector(`tr[data-v="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  }
+  tb.addEventListener("click", (e) => {
+    if (e.target.closest("button")) return;
+    const f = e.target.closest("tr[data-v]");
+    if (f) alternar(f.dataset.v);
+  });
+  tb.addEventListener("keydown", (e) => {
+    const f = e.target.closest?.("tr[data-v]");
+    if (!f || e.target !== f || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault(); e.stopPropagation();
+    alternar(f.dataset.v);
+  });
 
   function pintar() {
     const t = q.value.trim().toLowerCase();
@@ -92,14 +137,15 @@ export function abrirHistorial(imprimir) {
       if (!t) return true;
       return v.id.toLowerCase().includes(t) || v.id.slice(0, 6).toLowerCase() === t.replace("#", "") || (v.clienteNombre || "").toLowerCase().includes(t);
     });
-    tb.innerHTML = lista.map((v) => `<tr>
-      <td>#${v.id.slice(0, 6)}</td><td>${esc(v.fechaTexto || "")}</td><td>${esc(v.clienteNombre || "Público en general")}</td>
+    tb.innerHTML = lista.map((v) => `<tr class="fila-venta" data-v="${v.id}" tabindex="0" style="cursor:pointer" title="Clic o Enter: ver los productos">
+      <td>${abiertas.has(v.id) ? "▾" : "▸"} ${v.ticket ? "Ticket " + v.ticket : "#" + v.id.slice(0, 6)}</td><td>${esc(horaTexto(v._ms) || v.fechaTexto || "")}</td><td>${esc(v.clienteNombre || "Público en general")}</td>
       <td>${esc(v.cajero || "—")}</td>
       <td>${porcionesPago(v).map((p) => esc(etiquetaPago(p))).join(" + ")}</td>
       <td class="num">${formatoCOP(v.total)}</td>
       <td class="fila-acciones"><button class="btn sec" data-p="${v.id}">Reimprimir</button>
         ${v.devuelta ? `<span class="badge vencido">DEVUELTA</span>` : `<button class="btn peligro" data-d="${v.id}">Devolver</button>`}
-        ${esAdmin() && v.origen !== "eleventa" ? `<button class="btn sec" data-b="${v.id}" title="Borra el ticket sin tocar el inventario">Borrar</button>` : ""}</td></tr>`).join("")
+        ${esAdmin() && v.origen !== "eleventa" ? `<button class="btn sec" data-b="${v.id}" title="Borra el ticket sin tocar el inventario">Borrar</button>` : ""}</td></tr>`
+      + (abiertas.has(v.id) ? detalle(v) : "")).join("")
       || `<tr><td colspan="7">Sin ventas con estos filtros</td></tr>`;
     dlg.querySelector("#resumen").textContent = `${lista.length} venta(s) · ${formatoCOP(lista.reduce((s, v) => s + (v.total || 0), 0))}`;
     const bp = dlg.querySelector("#borrarPrueba");
@@ -107,7 +153,7 @@ export function abrirHistorial(imprimir) {
       const prueba = ventas.filter((v) => v.origen !== "eleventa");
       const hayEleventa = ventas.some((v) => v.origen === "eleventa");
       bp.hidden = !(prueba.length && hayEleventa);
-      if (!bp.dataset.confirmar) bp.textContent = `Borrar las ${prueba.length} ventas de prueba de este día (${formatoCOP(prueba.reduce((s, v) => s + (v.total || 0), 0))})`;
+      if (!bp.dataset.confirmar) bp.textContent = `Borrar las ${prueba.length} ventas hechas en mitienda este día (${formatoCOP(prueba.reduce((s, v) => s + (v.total || 0), 0))})`;
     }
   }
 
