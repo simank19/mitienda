@@ -403,6 +403,18 @@ document.addEventListener("keydown", (e) => {
   principal.click();
 });
 
+// Electron (Chromium 130): al cerrar una ventana <dialog>, la casilla que recibe el foco queda «enfocada»
+// pero NO recibe lo que se escribe (el lector de códigos escribía en ninguna parte hasta hacer clic).
+// Se arregla quitándole y devolviéndole el foco justo después de cerrar cualquier ventana.
+document.addEventListener("close", (e) => {
+  if (!(e.target instanceof HTMLDialogElement)) return;
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (!a || a === document.body || !a.matches("input, textarea") || a.closest("dialog[open]")) return;
+    a.blur(); a.focus({ preventScroll: true });
+  }, 0);
+}, true);
+
 // Al abrir una ventana, el cursor va a su primer campo (no al botón Cerrar).
 const showModalOriginal = HTMLDialogElement.prototype.showModal;
 HTMLDialogElement.prototype.showModal = function (...a) {

@@ -115,6 +115,10 @@ export function renderVentas(vista) {
   let tickets = guardado?.tickets || [{ nombre: "Ticket 1", items: [], clienteId: "", mayoreo: false, pendiente: false }];
   let activo = Math.min(guardado?.activo ?? 0, tickets.length - 1);
   let seleccion = -1;
+  // focus() sobre la casilla que ya tiene el foco no hace nada, y tras cerrar una ventana esa casilla
+  // podía quedar sin recibir teclas: se le quita y se le devuelve el foco.
+  { const enfocar = codigo.focus.bind(codigo);
+    codigo.focus = (o) => { if (document.activeElement === codigo) codigo.blur(); enfocar(o); }; }
   let numTicket = guardado?.numTicket ?? 1;
   // Las pestañas son Ticket 1, 2, 3… (los abiertos ahora). El número de venta (folio) se toma solo al cobrar.
   const car = () => tickets[activo].items;
@@ -280,7 +284,7 @@ export function renderVentas(vista) {
   vista.addEventListener("pointerdown", marcarMouse, true);
   function volverAlCodigo() { setTimeout(() => {
     const el = document.activeElement;
-    if (!vista.contains(codigo) || document.querySelector("dialog[open]")) return;
+    if (el === codigo || !vista.contains(codigo) || document.querySelector("dialog[open]")) return;
     if (!porMouse && el && el !== document.body) return;
     if (el && el !== document.body && !vista.contains(el)) return;
     if (el && ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName) && el !== codigo) return;
