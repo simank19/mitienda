@@ -8,9 +8,22 @@ import { devolverVenta } from "../renderer/devolucion.js";
 
 const formato = (v) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(Number(v) || 0);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const hora = (d) => (d?.toDate ? d.toDate().toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" }) : "");
+const hora = (d) => (d?.toDate ? d.toDate().toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })
+  : typeof d === "number" && d ? new Date(d).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" }) : "");
 const tarjeta = (titulo, valor) => `<div class="pv-tarjeta"><small>${esc(titulo)}</small><b>${valor}</b></div>`;
-const ms = (d) => d?.toMillis?.() || 0;
+const ms = (d) => d?.toMillis?.() || (typeof d === "number" ? d : 0);
+// Ventas del día pedidas a la PC por el wifi: la PC sube a Firebase solo en la noche, así el celular las ve al instante.
+async function ventasDesdePC(dia) {
+  let pc, caja;
+  try { pc = localStorage.getItem("mitiendaPC"); caja = localStorage.getItem("mitiendaCaja"); } catch {}
+  if (!pc || !caja) return null;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const r = await fetch(`http://${pc}/api/ventas-dia`, { method: "POST", headers: { "X-Caja": caja, "Content-Type": "application/json" }, body: JSON.stringify({ dia }), signal: ctl.signal });
+    const j = await r.json();
+    return r.ok && Array.isArray(j.ventas) ? j.ventas : null;
+  } catch { return null; } finally { clearTimeout(t); }
+}
 
 const ESTILOS = `
   .pv-tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px}
@@ -192,9 +205,15 @@ function vistaVentas(cont) {
     desuscribir?.();
     fecha.value = dia;
     cont.querySelector("#vAyer").disabled = dia <= VENTAS_DESDE_CEL;
-    desuscribir = onSnapshot(query(collection(db, "ventas"), where("dia", "==", dia)), (s) => {
-      const lista = s.docs.map((d) => ({ id: d.id, ...d.data() }));
-      const ordenadas = lista.sort((a, b) => ms(b.creado) - ms(a.creado));
+    let deNube = [], dePC = [];
+    const pintarDia = () => {
+      // Se juntan las de Firebase y las de la PC (sin repetir); manda la versión de la PC, que es la más nueva
+      const m = new Map(deNube.map((v) => [v.id, v]));
+      for (const v of dePC) m.set(v.id, v);
+      const lista = [...m.values()];
+      const t = (v) => ms(v.creado) || v.creadoMs || v.creadoCelular || 0;
+      lista.forEach((v) => { if (!ms(v.creado)) v.creado = t(v) || v.creado; });
+      const ordenadas = lista.sort((a, b) => t(b) - t(a));
       const validas = ordenadas.filter((v) => !v.devuelta);
       const total = validas.reduce((t, v) => t + (v.total || 0), 0);
       const ganancia = validas.reduce((t, v) => t + (v.ganancia || 0), 0);
@@ -210,7 +229,19 @@ function vistaVentas(cont) {
         catch (e) { alert(e.message || "No se pudo devolver"); }
         finally { b.disabled = false; }
       });
-    });
+    };
+    const diaPedido = dia;
+    const unsubNube = onSnapshot(query(collection(db, "ventas"), where("dia", "==", dia)), (s) => {
+      deNube = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+      pintarDia();
+    }, () => {});
+    const traerPC = async () => {
+      const v = await ventasDesdePC(diaPedido);
+      if (v && diaPedido === dia) { dePC = v; pintarDia(); }
+    };
+    traerPC();
+    const reloj = setInterval(traerPC, 8000);
+    desuscribir = () => { unsubNube(); clearInterval(reloj); };
   };
   cont.querySelector("#vAyer").addEventListener("click", () => { dia = diaAnterior(dia); cargarDia(); });
   cont.querySelector("#vHoy").addEventListener("click", () => { dia = hoyISO(); cargarDia(); });

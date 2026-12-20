@@ -1,5 +1,5 @@
 import {
-  collection, doc, onSnapshot, query, where, runTransaction, serverTimestamp, setDoc, writeBatch, increment,
+  collection, doc, onSnapshot, query, where, runTransaction, serverTimestamp, setDoc, writeBatch, increment, getDocs, getDocsFromCache,
 } from "../firestore.js";
 import QRCode from "qrcode";
 import { db, WEB_URL } from "../firebase.js";
@@ -7,7 +7,7 @@ import { formatoCOP, hoyISO, fechaHoraTexto, mismoCodigo } from "../util.js";
 import { gananciaUnitaria } from "../costos.js";
 import { promoVigente, importeConPromo, reglaPromo } from "../promos.js";
 import { htmlTicket } from "../ticket.js";
-import { abrirMovimientoCaja, abrirHistorial, abrirPagoProveedor } from "./caja.js";
+import { abrirMovimientoCaja, abrirHistorial, abrirPagoProveedor, momentoVenta } from "./caja.js";
 import { modoLocal } from "../nube.js";
 import { tomarNumeroTicket } from "../contadores.js";
 let reservaInicialPC = null;
@@ -89,6 +89,7 @@ export function renderVentas(vista) {
           <button class="btn sec" id="btnEliminar">Eliminar</button>
           <button class="btn sec" id="btnCliente">Asignar cliente</button>
           <button class="btn sec" id="cancelar">Cancelar venta</button>
+          <button class="btn sec" id="ventaAnterior" title="Ver el último ticket cobrado (y los anteriores)">◀ Venta anterior</button>
         </div>
         <div class="venta-resumen">
           <div>Total: <strong id="rTotal">$0</strong></div>
@@ -275,6 +276,7 @@ export function renderVentas(vista) {
     pintar();
     codigo.focus();
   });
+  vista.querySelector("#ventaAnterior").addEventListener("click", verVentasAnteriores);
   vista.querySelector("#cobrar").addEventListener("click", () => cobrar(true));
   vista.querySelector("#cobrarSinTicket").addEventListener("click", () => window.__cobrar(false));
   vista.querySelector("#vincular").addEventListener("click", vincularCelular);
@@ -339,6 +341,51 @@ export function renderVentas(vista) {
   function imprimirVenta(v) {
     const r = window.mitienda?.impresion?.imprimir?.(htmlTicket(v, window.__config), window.__config?.impresora || "", window.__config?.ticketAncho || 80);
     Promise.resolve(r).catch(() => {}).finally(trasVenta);
+  }
+
+  // Ventana «Venta anterior»: el último ticket cobrado hoy, con ◀ ▶ para ir a los anteriores
+  async function verVentasAnteriores() {
+    const q = query(collection(db, "ventas"), where("dia", "==", hoyISO()));
+    const snap = await getDocsFromCache(q).catch(() => getDocs(q).catch(() => null));
+    const lista = (snap?.docs || []).map((d) => ({ id: d.id, ...d.data() }))
+      .filter((v) => v.origen !== "eleventa")
+      .map((v) => ({ ...v, _ms: momentoVenta(v) }))
+      .sort((a, b) => b._ms - a._ms);
+    if (!lista.length) return toastMsg("Hoy todavía no hay ventas cobradas.");
+    let i = 0;
+    const dlg = document.createElement("dialog");
+    dlg.style.minWidth = "560px";
+    document.body.appendChild(dlg);
+    const pintarV = () => {
+      const v = lista[i];
+      const hora = v._ms ? new Date(v._ms).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }) : "";
+      const pagos = (v.pagos || []).map((p) => `${p.metodo} ${formatoCOP(p.monto)}`).join(" · ") || v.metodoPago || "";
+      dlg.innerHTML = `
+        <h3 style="margin:0 0 4px">${v.ticket ? "Ticket " + v.ticket : "Venta #" + v.id.slice(0, 6)} · ${hora}${v.devuelta ? " · <span style='color:var(--alerta)'>DEVUELTA</span>" : ""}</h3>
+        <div style="color:var(--suave);font-size:13px;margin-bottom:8px">${i + 1} de ${lista.length} de hoy · ${esc(v.cajero || "")} · ${esc(pagos)}</div>
+        <table style="width:100%"><thead><tr><th class="num">Cant.</th><th>Producto</th><th class="num">Precio</th><th class="num">Importe</th></tr></thead>
+        <tbody>${(v.items || []).map((it) => `<tr><td class="num">${it.cantidad}</td><td>${esc(it.descripcion || "")}</td>
+          <td class="num">${formatoCOP(it.precio || 0)}</td><td class="num">${formatoCOP(it.importe ?? (it.precio || 0) * (it.cantidad || 0))}</td></tr>`).join("")}</tbody></table>
+        <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:18px"><b>Total</b><b>${formatoCOP(v.total || 0)}</b></div>
+        ${v.cambio ? `<div style="color:var(--suave)">Pagó con ${formatoCOP(v.recibido || 0)} · cambio ${formatoCOP(v.cambio)}</div>` : ""}
+        <div style="display:flex;gap:8px;justify-content:space-between;margin-top:14px">
+          <span><button class="btn sec" id="vaAnt" ${i >= lista.length - 1 ? "disabled" : ""}>◀ Anterior</button>
+          <button class="btn sec" id="vaSig" ${i === 0 ? "disabled" : ""}>Siguiente ▶</button></span>
+          <span><button class="btn sec" id="vaImp">Reimprimir</button> <button class="btn" id="vaCerrar">Cerrar</button></span>
+        </div>`;
+      dlg.querySelector("#vaAnt").onclick = () => { if (i < lista.length - 1) { i++; pintarV(); } };
+      dlg.querySelector("#vaSig").onclick = () => { if (i > 0) { i--; pintarV(); } };
+      dlg.querySelector("#vaImp").onclick = () => imprimirVenta(lista[i]);
+      dlg.querySelector("#vaCerrar").onclick = () => dlg.close();
+      dlg.querySelector("#vaCerrar").focus();
+    };
+    dlg.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" && i < lista.length - 1) { e.preventDefault(); e.stopPropagation(); i++; pintarV(); }
+      else if (e.key === "ArrowRight" && i > 0) { e.preventDefault(); e.stopPropagation(); i--; pintarV(); }
+    });
+    dlg.addEventListener("close", () => { dlg.remove(); codigo.focus(); });
+    pintarV();
+    dlg.showModal();
   }
 
   function cambiarTicket() {
