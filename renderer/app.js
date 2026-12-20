@@ -217,16 +217,19 @@ function dialogoNube() {
   const dlg = document.createElement("dialog");
   dlg.innerHTML = `<form method="dialog" class="card" style="min-width:380px">
     <h3 style="margin-top:0">Subida a la nube</h3>
-    <p style="color:var(--suave);margin-top:0">Durante el día todo queda en esta PC (no gasta la cuota de Firebase). A la hora elegida, y al cerrar la app, se sube todo.</p>
-    <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="nAct" ${c.activo ? "checked" : ""}/> Subir solo de noche</label>
-    <label>Hora de subida<input type="time" id="nHora" value="${c.hora}" /></label>
+    <p style="color:var(--suave);margin-top:0">Durante el día todo queda en esta PC (no gasta la cuota de Firebase y el cobro no espera a internet). Se sube todo al cerrar la jornada y al cerrar la app.</p>
+    <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="nAct" ${c.activo ? "checked" : ""}/> Trabajar en modo local</label>
+    <label>¿Cuándo subir?<select id="nCuando">
+      <option value="cierre" ${c.cuando === "cierre" ? "selected" : ""}>Al hacer el corte del día (cerrar jornada)</option>
+      <option value="hora" ${c.cuando === "hora" ? "selected" : ""}>A una hora fija</option></select></label>
+    <label>Hora de subida (si es a hora fija)<input type="time" id="nHora" value="${c.hora}" /></label>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
       <button class="btn sec" type="button" id="nYa">Subir ahora</button>
       <button class="btn sec" value="cancel">Cancelar</button>
       <button class="btn" id="nOk" type="button">Guardar</button>
     </div></form>`;
   document.body.appendChild(dlg);
-  dlg.querySelector("#nOk").onclick = () => { guardarCfgNube({ activo: dlg.querySelector("#nAct").checked, hora: dlg.querySelector("#nHora").value || "22:00" }); dlg.close(); };
+  dlg.querySelector("#nOk").onclick = () => { guardarCfgNube({ activo: dlg.querySelector("#nAct").checked, cuando: dlg.querySelector("#nCuando").value, hora: dlg.querySelector("#nHora").value || "22:00" }); dlg.close(); };
   dlg.querySelector("#nYa").onclick = () => { dlg.close(); subirAhora(); };
   dlg.addEventListener("close", () => dlg.remove());
   dlg.showModal();

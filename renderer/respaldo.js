@@ -67,7 +67,7 @@ export function respaldoAntesDeSalir() {
       estado.textContent = "Subiendo a la nube lo del día…";
       barra.style.width = "5%";
       const ok = await subirAhora(90000);
-      estado.textContent = ok ? "Nube al día. Guardando respaldo…" : "No terminó de subir; se sube al abrir de nuevo. Guardando respaldo…";
+      estado.textContent = ok ? "Nube al día. Guardando respaldo…" : "No terminó de subir; queda en la PC y se sube en el próximo cierre. Guardando respaldo…";
     }
     try {
       const ruta = await respaldoCompleto((fraccion, texto) => {

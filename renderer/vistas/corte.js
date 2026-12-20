@@ -1,5 +1,6 @@
 import { collection, onSnapshot, query, where, addDoc, serverTimestamp } from "../firestore.js";
 import { db } from "../firebase.js";
+import { subirAhora } from "../nube.js";
 import { porcionesPago, etiquetaPago, formatoCOP, hoyISO, fechaHoraTexto } from "../util.js";
 
 const hora = (d) => (d ? d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" }) : "—");
@@ -197,6 +198,11 @@ export function renderCorte(vista) {
     });
     msg.textContent = "Turno cerrado y respaldo guardado.";
     setTimeout(() => (msg.textContent = ""), 4000);
+    // Cierre de la jornada: aquí se sube todo a Firebase (en segundo plano, la caja sigue funcionando)
+    if (modo === "dia" && navigator.onLine) {
+      msg.textContent = "Turno cerrado. Subiendo el día a la nube…";
+      subirAhora(300000).then((ok) => { msg.textContent = ok ? "Día cerrado y subido a la nube ✓" : "Día cerrado. La subida no terminó; se reintenta al cerrar la app (o Alt+N)."; });
+    }
   }
   vista.querySelector("#cerrar").addEventListener("click", guardarCierre);
   window.__cerrarTurno = guardarCierre;

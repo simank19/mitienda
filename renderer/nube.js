@@ -5,8 +5,14 @@ import { db } from "./firebase.js";
 
 const CLAVE = "mitienda.nube";
 export function cfgNube() {
-  try { return { activo: true, hora: "22:00", ...JSON.parse(localStorage.getItem(CLAVE) || "{}") }; }
-  catch { return { activo: true, hora: "22:00" }; }
+  // cuando: "cierre" = sube solo al hacer el corte del día (o al cerrar la app); "hora" = a la hora elegida
+  try { return { activo: true, hora: "22:00", cuando: "cierre", ...JSON.parse(localStorage.getItem(CLAVE) || "{}") }; }
+  catch { return { activo: true, hora: "22:00", cuando: "cierre" }; }
+}
+// Desde el 19-dic: la subida pasa a ser solo al cerrar la jornada (subir a las 10 p. m. hacía lento el cobro y el cajón).
+if (!localStorage.getItem("mitienda.nube.v3")) {
+  try { const c = JSON.parse(localStorage.getItem(CLAVE) || "{}"); localStorage.setItem(CLAVE, JSON.stringify({ ...c, cuando: "cierre" })); } catch {}
+  localStorage.setItem("mitienda.nube.v3", "1");
 }
 // La hora pasó a ser las 10 p. m. (antes 9 p. m.).
 if (!localStorage.getItem("mitienda.nube.v2")) {
@@ -19,18 +25,19 @@ let apagada = false;
 let subiendo = false;
 let ultima = localStorage.getItem("mitienda.nube.ultima") || "";
 const oyentes = new Set();
-export const modoLocal = () => apagada;
+export const modoLocal = () => apagada || (subiendo && cfgNube().activo);
 export function alCambiarNube(fn) { oyentes.add(fn); fn(estadoNube()); return () => oyentes.delete(fn); }
 export function estadoNube() {
   const c = cfgNube();
   if (subiendo) return { texto: "Subiendo cambios a la nube…", clase: "online" };
   if (!navigator.onLine) return { texto: "Sin internet · todo queda en la PC", clase: "" };
-  if (apagada) return { texto: `Modo local · sube a las ${c.hora}${ultima ? ` · última subida ${ultima}` : ""}`, clase: "local" };
+  if (apagada) return { texto: `Modo local · ${c.cuando === "cierre" ? "sube al cerrar la jornada" : "sube a las " + c.hora}${ultima ? ` · última subida ${ultima}` : ""}`, clase: "local" };
   return { texto: c.activo ? `Nube al día${ultima ? ` · ${ultima}` : ""}` : "En línea · sincronizado", clase: "online" };
 }
 const avisar = () => { const e = estadoNube(); oyentes.forEach((f) => f(e)); };
 
 function enVentana() {
+  if (cfgNube().cuando === "cierre") return false;
   const [h, m] = String(cfgNube().hora || "22:00").split(":").map(Number);
   const d = new Date();
   const min = d.getHours() * 60 + d.getMinutes();
