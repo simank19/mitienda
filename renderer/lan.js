@@ -26,12 +26,28 @@ export function iniciarLAN() {
   onSnapshot(doc(db, "config", "tienda"), (s) => lan.extras({ config: plano(s.data() || {}), nombre: s.data()?.nombre || "mitienda" }), () => {});
   onSnapshot(collection(db, "cajas"), (s) => lan.extras({ cajas: s.docs.filter((d) => d.data().activa !== false).map((d) => d.id) }), () => {});
 
+  // Ventas de hoy en memoria (un solo oyente): el celular las pide cada pocos segundos y antes cada pedido
+  // recorría toda la copia local de ventas (miles con el historial de Eleventa) y trababa la PC.
+  let diaVivo = "", ventasHoy = [], quitarHoy = null;
+  const vigilarHoy = () => {
+    const d = hoyISO();
+    if (d === diaVivo) return;
+    diaVivo = d; ventasHoy = []; quitarHoy?.();
+    quitarHoy = onSnapshot(query(collection(db, "ventas"), where("dia", "==", d)), (s) => {
+      ventasHoy = s.docs.map((x) => plano({ id: x.id, ...x.data() }));
+    }, () => {});
+  };
+  vigilarHoy();
+  setInterval(vigilarHoy, 60000);
+
   lan.alPedido(async ({ ruta, cuerpo, cajaId }) => {
     if (ruta === "ticket") return { n: null }; // ya no se reservan números al abrir la caja
     if (ruta === "venta") return guardarVenta(cuerpo, cajaId);
     if (ruta === "ventas-dia") {
-      const q = query(collection(db, "ventas"), where("dia", "==", cuerpo.dia || hoyISO()));
-      const s = await getDocs(q).catch(() => getDocsFromCache(q).catch(() => null));
+      const dia = cuerpo.dia || hoyISO();
+      if (dia === diaVivo) return { ventas: ventasHoy };
+      const q = query(collection(db, "ventas"), where("dia", "==", dia));
+      const s = await getDocsFromCache(q).catch(() => null);
       return { ventas: (s?.docs || []).map((d) => plano({ id: d.id, ...d.data() })) };
     }
     if (ruta === "devolver") {

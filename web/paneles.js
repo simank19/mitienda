@@ -240,7 +240,7 @@ function vistaVentas(cont) {
       if (v && diaPedido === dia) { dePC = v; pintarDia(); }
     };
     traerPC();
-    const reloj = setInterval(traerPC, 8000);
+    const reloj = setInterval(() => { if (!document.hidden) traerPC(); }, 15000);
     desuscribir = () => { unsubNube(); clearInterval(reloj); };
   };
   cont.querySelector("#vAyer").addEventListener("click", () => { dia = diaAnterior(dia); cargarDia(); });
