@@ -12,7 +12,23 @@ import { modoLocal } from "../nube.js";
 import { tomarNumeroTicket } from "../contadores.js";
 let reservaInicialPC = null;
 // Los tickets abiertos viven aquí para no perderlos al ir a otra pantalla (Inventario, Clientes…) y volver.
-let guardado = null;
+// También se guardan en el disco de la PC: si el programa se cierra o se reinicia, los pendientes vuelven.
+const CLAVE_TICKETS = "mitienda.ticketsAbiertos";
+let guardado = (() => {
+  try {
+    const g = JSON.parse(localStorage.getItem(CLAVE_TICKETS) || "null");
+    if (g && Array.isArray(g.tickets) && g.tickets.length) return g;
+  } catch {}
+  return null;
+})();
+let guardarDisco = null;
+function guardarTicketsEnDisco() {
+  clearTimeout(guardarDisco);
+  guardarDisco = setTimeout(() => {
+    try { localStorage.setItem(CLAVE_TICKETS, JSON.stringify(guardado)); } catch {}
+  }, 300);
+}
+window.addEventListener("beforeunload", () => { try { if (guardado) localStorage.setItem(CLAVE_TICKETS, JSON.stringify(guardado)); } catch {} });
 
 const MEDIOS_DEFECTO = ["Nequi", "Daviplata", "Bre-B", "Otro"];
 const medios = () => window.__config?.mediosTransferencia?.length ? window.__config.mediosTransferencia : MEDIOS_DEFECTO;
@@ -597,6 +613,7 @@ export function renderVentas(vista) {
 
   function pintar() {
     guardado = { tickets, activo, numTicket };
+    guardarTicketsEnDisco();
     const lista = car();
     tbody.innerHTML = lista.map((i, idx) => {
       const { importe, promo } = infoLinea(i);
