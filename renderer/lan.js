@@ -8,8 +8,13 @@ import { tomarNumeroTicket } from "./contadores.js";
 import { devolverVenta } from "./devolucion.js";
 import { hoyISO } from "./util.js";
 
-const CAMPOS = ["codigo", "descripcion", "departamento", "precio", "costo", "existencia", "precioMayoreo", "usaInventario", "activo", "tipoVenta"];
-const corto = (d) => { const x = d.data(); const o = { id: d.id }; for (const k of CAMPOS) if (x[k] !== undefined) o[k] = x[k]; return o; };
+const CAMPOS = ["codigo", "descripcion", "departamento", "precio", "costo", "existencia", "precioMayoreo", "usaInventario", "activo", "tipoVenta", "minimo", "unidad"];
+const corto = (d) => {
+  const x = d.data(); const o = { id: d.id };
+  for (const k of CAMPOS) if (x[k] !== undefined) o[k] = x[k];
+  const c = x.creado?.toMillis?.(); if (c) o.creado = c; // para «Ingresados hoy» en el celular
+  return o;
+};
 const plano = (v) => JSON.parse(JSON.stringify(v, (k, x) => (x && typeof x.toMillis === "function" ? x.toMillis() : x)));
 
 export function iniciarLAN() {

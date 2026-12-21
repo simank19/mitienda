@@ -59,6 +59,19 @@ const VISTAS = [
 
 // Suscripciones activas: se cancelan al cambiar de pestaña.
 const suscripciones = [];
+// Productos pedidos a la PC por el wifi: la PC sube a Firebase solo al cerrar la jornada, así el celular
+// ve al instante los productos creados o cambiados hoy (antes no aparecían, p. ej. los Tampicos).
+async function productosDesdePC() {
+  let pc, caja;
+  try { pc = localStorage.getItem("mitiendaPC"); caja = localStorage.getItem("mitiendaCaja"); } catch {}
+  if (!pc || !caja) return null;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(`http://${pc}/api/datos?desde=0`, { headers: { "X-Caja": caja }, signal: ctl.signal });
+    const j = await r.json();
+    return r.ok && Array.isArray(j.productos) ? j.productos : null;
+  } catch { return null; } finally { clearTimeout(t); }
+}
 const escuchar = (ref, cb) => suscripciones.push(onSnapshot(ref, (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() })))));
 
 let escuchaFija = null;
@@ -184,7 +197,18 @@ function vistaInventario(cont) {
   cont.querySelector("#buscar").addEventListener("input", pintar);
   cont.querySelector("#soloHoy").addEventListener("click", () => { soloHoy = !soloHoy; pintar(); });
   cont.querySelector("#orden").addEventListener("change", pintar);
-  escuchar(collection(db, "productos"), (lista) => { productos = lista; pintar(); });
+  let deNube = [], dePC = null;
+  const juntar = () => {
+    if (!dePC) { productos = deNube; return pintar(); }
+    const m = new Map(deNube.map((p) => [p.id, p]));
+    for (const p of dePC) m.set(p.id, { ...(m.get(p.id) || {}), ...p }); // la PC manda: es lo más nuevo
+    productos = [...m.values()];
+    pintar();
+  };
+  escuchar(collection(db, "productos"), (lista) => { deNube = lista; juntar(); });
+  const traer = async () => { const l = await productosDesdePC(); if (l) { dePC = l; juntar(); } };
+  traer();
+  const reloj = setInterval(() => { if (!cont.isConnected) return clearInterval(reloj); if (!document.hidden) traer(); }, 30000);
 }
 
 // ---- Ventas de hoy y días anteriores (desde el 1 de diciembre de 2026) ----
