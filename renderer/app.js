@@ -14,6 +14,7 @@ import { pedirEfectivoInicial } from "./turno.js";
 import { sesionLista, db } from "./firebase.js";
 import { iniciarLAN } from "./lan.js";
 import { alCambiarNube, cfgNube, guardarCfgNube, iniciarNube, subirAhora } from "./nube.js";
+import { iniciarResumen } from "./resumen.js";
 import { collection, onSnapshot } from "./firestore.js";
 import { respaldoAntesDeSalir } from "./respaldo.js";
 
@@ -250,6 +251,7 @@ sesionLista
     for (const c of ["productos", "clientes", "promociones"]) onSnapshot(collection(db, c), () => {}, () => {});
     iniciarNube();
     iniciarLAN();
+    iniciarResumen();
     iniciarConfig();
     iniciarSesion();
   })

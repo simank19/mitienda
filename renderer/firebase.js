@@ -9,7 +9,7 @@ import {
 } from "firebase/firestore";
 
 // Configuración web del proyecto Firebase "mitienda" (no es secreta).
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyCNBpu8CfyY6yhylJR3K8EEzrbwaC6ohPA",
   authDomain: "mitienda-4c153.firebaseapp.com",
   projectId: "mitienda-4c153",

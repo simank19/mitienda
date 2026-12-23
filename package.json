@@ -1,6 +1,6 @@
 {
   "name": "mitienda",
-  "version": "0.1.42",
+  "version": "0.1.43",
   "description": "Inventario y punto de venta con sincronización en la nube",
   "main": "main.js",
   "scripts": {

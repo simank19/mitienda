@@ -1,6 +1,6 @@
 // Panel del celular: inventario, ventas, devoluciones, movimientos de caja, cortes,
 // reportes y kárdex. Todo se lee de Firestore en tiempo real, igual que en la PC.
-import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { db, sesionLista } from "../renderer/firebase.js";
 import { hoyISO, rangoPeriodo } from "../renderer/util.js";
 import { ORDENES, ordenar } from "../renderer/ordenProductos.js";
@@ -229,7 +229,7 @@ function vistaVentas(cont) {
     desuscribir?.();
     fecha.value = dia;
     cont.querySelector("#vAyer").disabled = dia <= VENTAS_DESDE_CEL;
-    let deNube = [], dePC = [];
+    let deNube = [], dePC = [], actualizadoNube = 0, conPC = false;
     const pintarDia = () => {
       // Se juntan las de Firebase y las de la PC (sin repetir); manda la versión de la PC, que es la más nueva
       const m = new Map(deNube.map((v) => [v.id, v]));
@@ -241,12 +241,14 @@ function vistaVentas(cont) {
       const validas = ordenadas.filter((v) => !v.devuelta);
       const total = validas.reduce((t, v) => t + (v.total || 0), 0);
       const ganancia = validas.reduce((t, v) => t + (v.ganancia || 0), 0);
-      cont.querySelector("#res").innerHTML = tarjeta("Ventas", validas.length) + tarjeta("Total", formato(total))
+      const origen = conPC ? "En vivo desde la PC (wifi)" : actualizadoNube
+        ? `Desde la nube · actualizado ${new Date(actualizadoNube).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}` : "";
+      cont.querySelector("#res").innerHTML = (origen ? `<div style="grid-column:1/-1;font-size:12px;opacity:.75">${origen}</div>` : "") + tarjeta("Ventas", validas.length) + tarjeta("Total", formato(total))
         + tarjeta("Ganancia", formato(ganancia)) + tarjeta("Devueltas", ordenadas.length - validas.length);
       cont.querySelector("#lista").innerHTML = ordenadas.map((v) => `
         <div class="pv-fila ${v.devuelta ? "pv-bajo" : ""}">
           <span><strong>${hora(v.creado)}</strong> · ${esc(v.cajero || "")}<br><small>${(v.items || []).map((it) => `${it.cantidad}× ${esc(it.descripcion)}`).join(", ") || "Sin artículos"} · ${esc(v.origen || "")}</small></span>
-          <span style="text-align:right">${formato(v.total)}<br>${v.devuelta ? "<small>DEVUELTA</small>" : `<button class="btn sec" data-dev="${v.id}" style="padding:6px 10px;font-size:13px;margin-top:4px">Devolver</button>`}</span>
+          <span style="text-align:right">${formato(v.total)}<br>${v.devuelta ? "<small>DEVUELTA</small>" : v._resumen ? "" : `<button class="btn sec" data-dev="${v.id}" style="padding:6px 10px;font-size:13px;margin-top:4px">Devolver</button>`}</span>
         </div>`).join("") || `<p class="vacio">Sin ventas ese día.</p>`;
       cont.querySelectorAll("[data-dev]").forEach((b) => b.onclick = async () => {
         try { b.disabled = true; await devolverVenta(lista.find((x) => x.id === b.dataset.dev), "Celular (admin)"); }
@@ -255,12 +257,25 @@ function vistaVentas(cont) {
       });
     };
     const diaPedido = dia;
-    const unsubNube = onSnapshot(query(collection(db, "ventas"), where("dia", "==", dia)), (s) => {
-      deNube = s.docs.map((d) => ({ id: d.id, ...d.data() }));
-      pintarDia();
-    }, () => {});
+    // Hoy: el resumen que la PC sube cada 2 minutos (1 documento, sirve estando lejos). Días anteriores: ventas subidas.
+    const unsubNube = dia === hoyISO()
+      ? onSnapshot(doc(db, "resumenes", dia), (s) => {
+          const r = s.data();
+          deNube = (r?.ventas || []).map((v) => ({
+            id: v.id, creado: v.t, ticket: v.ticket, total: v.total, ganancia: v.ganancia, cajero: v.cajero,
+            origen: v.origen, devuelta: v.devuelta, _resumen: true,
+            items: (v.items || []).map((i) => ({ descripcion: i.d, cantidad: i.c, importe: i.i })),
+          }));
+          actualizadoNube = r?.actualizado || 0;
+          pintarDia();
+        }, () => {})
+      : onSnapshot(query(collection(db, "ventas"), where("dia", "==", dia)), (s) => {
+          deNube = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+          pintarDia();
+        }, () => {});
     const traerPC = async () => {
       const v = await ventasDesdePC(diaPedido);
+      conPC = !!v;
       if (v && diaPedido === dia) { dePC = v; pintarDia(); }
     };
     traerPC();

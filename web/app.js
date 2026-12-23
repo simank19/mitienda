@@ -218,6 +218,8 @@ function pintar() {
         <div><strong>${esc(i.descripcion)}</strong><br><small>${formato(i.precio)} × ${i.cantidad} = ${formato(li.importe)}${li.promo ? ` · ${esc(reglaPromo(li.promo, formato))}` : ""}</small></div>
         <div class="acc">
           <button data-a="menos" data-id="${i.productoId}">−</button>
+          <input class="cant-cel" data-id="${i.productoId}" type="number" inputmode="numeric" min="1" step="1" value="${i.cantidad}"
+            style="width:56px;text-align:center;font-size:18px;font-weight:700;padding:6px 2px" aria-label="Cantidad" />
           <button data-a="mas" data-id="${i.productoId}">+</button>
           <button data-a="quitar" data-id="${i.productoId}">×</button>
         </div></div>`; }).join("") || `<div class="vacio">Sin artículos</div>`}
@@ -291,6 +293,21 @@ function pintar() {
     if (b.dataset.a === "menos") i.cantidad = Math.max(1, i.cantidad - 1);
     if (b.dataset.a === "quitar") carrito = carrito.filter((x) => x !== i);
     pintar();
+  });
+  // Cantidad escrita a mano: tocas el número, pones 2 (o 10) y listo, sin volver a escanear
+  app.querySelectorAll(".cant-cel").forEach((inp) => {
+    inp.onfocus = () => inp.select();
+    const aplicar = () => {
+      const i = carrito.find((x) => x.productoId === inp.dataset.id);
+      if (!i) return;
+      let n = Math.round(Number(inp.value) || 0);
+      if (n < 1) n = 1;
+      if (i.existencia && n > i.existencia && !String(i.productoId).startsWith("comun")) { n = i.existencia; msg.textContent = `Solo hay ${i.existencia} de ${i.descripcion}.`; }
+      i.cantidad = n;
+      pintar();
+    };
+    inp.onchange = aplicar;
+    inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); aplicar(); } };
   });
   codigo.focus();
 }
