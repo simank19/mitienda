@@ -197,6 +197,36 @@ function pintarEstadoPC() {
   el.style.color = pcOk ? "var(--ok, #22c55e)" : "var(--alerta, #f59e0b)";
 }
 
+// Producto común: algo sin código (pan, bolsa, varios). Se cobra con su descripción y precio; no toca el inventario.
+function productoComunCel() {
+  const dlg = document.createElement("dialog");
+  dlg.style.cssText = "width:min(92vw,420px);border:none;border-radius:14px;padding:16px";
+  dlg.innerHTML = `
+    <h3 style="margin:0 0 10px">Producto común</h3>
+    <label style="display:block;margin-bottom:8px">Descripción<input name="desc" placeholder="Producto común" style="width:100%" /></label>
+    <label style="display:block;margin-bottom:8px">Precio<input name="precio" type="number" inputmode="numeric" min="1" step="any" style="width:100%;font-size:20px" /></label>
+    <label style="display:block;margin-bottom:8px">Cantidad<input name="cant" type="number" inputmode="numeric" min="1" step="1" value="1" style="width:100%" /></label>
+    <p class="alerta" id="errC" style="min-height:1em;margin:4px 0"></p>
+    <div style="display:flex;gap:8px"><button class="btn sec" id="noC" style="flex:1">Cancelar</button><button class="btn" id="siC" style="flex:2">Agregar</button></div>`;
+  document.body.appendChild(dlg);
+  const f = (n) => dlg.querySelector(`[name=${n}]`);
+  const ok = () => {
+    const precio = Math.round(Number(f("precio").value) || 0);
+    if (precio <= 0) { dlg.querySelector("#errC").textContent = "Escribe el precio."; f("precio").focus(); return; }
+    carrito.push({
+      productoId: "comun-" + Date.now().toString(36), comun: true, codigo: "", descripcion: f("desc").value.trim() || "Producto común",
+      precio, costo: 0, existencia: 0, cantidad: Math.max(1, Math.round(Number(f("cant").value) || 1)),
+    });
+    dlg.close(); pintar();
+  };
+  dlg.querySelector("#siC").onclick = ok;
+  dlg.querySelector("#noC").onclick = () => dlg.close();
+  dlg.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ok(); } });
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.showModal();
+  setTimeout(() => f("precio").focus(), 50);
+}
+
 function pintar() {
   const total = carrito.reduce((s, i) => s + infoLinea(i).importe, 0);
   app.innerHTML = `
@@ -212,6 +242,7 @@ function pintar() {
       <button id="escanear" class="btn sec" title="Escanear con cámara">📷</button>
       <button id="agregar" class="btn">Agregar</button>
     </div>
+    <div style="margin:-2px 0 6px"><button id="comun" class="btn sec" style="width:100%">＋ Producto común (sin código)</button></div>
     <p id="msg" class="alerta"></p>
     <div class="lista">
       ${carrito.map((i) => { const li = infoLinea(i); return `<div class="item">
@@ -278,6 +309,7 @@ function pintar() {
   };
 
   document.getElementById("agregar").onclick = () => agregar(codigo.value);
+  document.getElementById("comun").onclick = productoComunCel;
   codigo.addEventListener("keydown", (e) => { if (e.key === "Enter") agregar(codigo.value); });
   document.getElementById("escanear").onclick = () => escanear(agregar);
   document.getElementById("vaciar").onclick = () => { if (carrito.length && !confirm("¿Cancelar esta venta? Se quitan todos los artículos del ticket.")) return; carrito = []; pintar(); };
@@ -289,7 +321,7 @@ function pintar() {
   app.querySelectorAll(".acc button").forEach((b) => b.onclick = () => {
     const i = carrito.find((x) => x.productoId === b.dataset.id);
     if (!i) return;
-    if (b.dataset.a === "mas" && i.cantidad < i.existencia) i.cantidad++;
+    if (b.dataset.a === "mas" && (i.comun || i.cantidad < i.existencia)) i.cantidad++;
     if (b.dataset.a === "menos") i.cantidad = Math.max(1, i.cantidad - 1);
     if (b.dataset.a === "quitar") carrito = carrito.filter((x) => x !== i);
     pintar();
@@ -390,6 +422,7 @@ async function cobrar(msg) {
     return;
   }
   for (const i of carrito) {
+    if (i.comun) continue; // producto común: no lleva inventario
     const p = productos.find((x) => x.id === i.productoId);
     if (!p || (p.existencia || 0) < i.cantidad) {
       msg.textContent = `Existencia insuficiente de ${i.descripcion}.`;
@@ -408,7 +441,7 @@ async function cobrar(msg) {
   batch.set(ventaRef, {
     items: carrito.map((i) => {
       const li = infoLinea(i);
-      return { productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: li.importe, promocion: li.promo ? reglaPromo(li.promo, formato) : "" };
+      return { productoId: i.comun ? "" : i.productoId, ...(i.comun ? { comun: true } : {}), codigo: i.codigo, descripcion: i.descripcion, precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: li.importe, promocion: li.promo ? reglaPromo(li.promo, formato) : "" };
     }),
     total, ganancia, cambio, metodo: metodoPago,
     medio: metodoPago === "transferencia" ? pago.medio || "" : "",
@@ -417,6 +450,7 @@ async function cobrar(msg) {
     origen: "celular", cajaId, ticket: folio, dia, fechaTexto: fechaHora(), creado: serverTimestamp(),
   });
   for (const i of carrito) {
+    if (i.comun) continue;
     const p = productos.find((x) => x.id === i.productoId);
     batch.update(doc(db, "productos", i.productoId), { existencia: increment(-i.cantidad) });
     batch.set(doc(collection(db, "movimientos")), {
@@ -444,7 +478,7 @@ function cobrarLAN({ total, ganancia, cambio, metodoPago, recibido, dia }) {
   cola.push({
     id, items: carrito.map((i) => {
       const li = infoLinea(i);
-      return { productoId: i.productoId, codigo: i.codigo, descripcion: i.descripcion, precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: li.importe, promocion: li.promo ? reglaPromo(li.promo, formato) : "" };
+      return { productoId: i.comun ? "" : i.productoId, ...(i.comun ? { comun: true } : {}), codigo: i.codigo, descripcion: i.descripcion, precio: i.precio, costo: i.costo, cantidad: i.cantidad, importe: li.importe, promocion: li.promo ? reglaPromo(li.promo, formato) : "" };
     }),
     total, ganancia, cambio, metodo: metodoPago,
     medio: metodoPago === "transferencia" ? pago.medio || "" : "",
