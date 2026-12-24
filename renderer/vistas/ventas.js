@@ -220,7 +220,8 @@ export function renderVentas(vista) {
       // ↑ ↓ en el código eligen el artículo de la lista (luego + / - / Supr actúan sobre él).
       e.preventDefault();
       const n = car().length;
-      seleccion = seleccion < 0 ? (e.key === "ArrowUp" ? n - 1 : 0) : (seleccion + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      // La lista se ve al revés (lo más nuevo arriba): ↓ baja hacia los más viejos
+      seleccion = seleccion < 0 ? (e.key === "ArrowDown" ? n - 1 : 0) : (seleccion + (e.key === "ArrowDown" ? -1 : 1) + n) % n;
       pintar();
       tbody.querySelector("tr.seleccionada")?.scrollIntoView({ block: "nearest" });
     }
@@ -442,8 +443,8 @@ export function renderVentas(vista) {
   function eliminarSeleccion() {
     if (seleccion < 0 || !car()[seleccion]) return toastMsg("Selecciona un artículo para eliminarlo.");
     car().splice(seleccion, 1);
-    // El selector queda en el artículo de arriba (o en el primero si se borró el de arriba del todo)
-    seleccion = car().length ? Math.max(0, seleccion - 1) : -1;
+    // El selector queda en el artículo que se ve arriba del borrado (el siguiente más nuevo); si no hay, el de abajo
+    seleccion = car().length ? Math.min(seleccion, car().length - 1) : -1;
     pintar();
     codigo.focus();
   }
@@ -615,6 +616,7 @@ export function renderVentas(vista) {
     guardado = { tickets, activo, numTicket };
     guardarTicketsEnDisco();
     const lista = car();
+    // El último escaneado va ARRIBA y los anteriores quedan debajo (se baja con la rueda o ↓ para verlos)
     tbody.innerHTML = lista.map((i, idx) => {
       const { importe, promo } = infoLinea(i);
       return `<tr data-i="${idx}" class="${idx === seleccion ? "seleccionada" : ""}">
@@ -627,7 +629,8 @@ export function renderVentas(vista) {
       <td class="num">${formatoCOP(importe)}</td>
       <td class="num">${i.existencia}</td>
     </tr>`;
-    }).join("") || `<tr><td colspan="6">Sin artículos. Escanea un producto para empezar.</td></tr>`;
+    }).reverse().join("") || `<tr><td colspan="6">Sin artículos. Escanea un producto para empezar.</td></tr>`;
+    tbody.querySelector("tr.seleccionada")?.scrollIntoView({ block: "nearest" });
     const total = totalCarrito();
     vista.querySelector("#total").textContent = formatoCOP(total);
     vista.querySelector("#rTotal").textContent = formatoCOP(total);
