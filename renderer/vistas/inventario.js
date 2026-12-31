@@ -37,6 +37,8 @@ export function renderInventario(vista) {
     e.preventDefault();
     const codigo = escInv.value.trim();
     escInv.value = "";
+    // En el Kárdex, escanear muestra los movimientos de ese producto (no pide cantidad)
+    if (escanearKardex) { escanearKardex(codigo); return; }
     mostrarEscaneado(codigo);
   });
   // Suma unidades sin abrir «Agregar» (escáner y lista rápida)
@@ -51,6 +53,7 @@ export function renderInventario(vista) {
   function mostrarEscaneado(codigo) {
     const p = productos.find((x) => x.activo !== false && mismoCodigo(x.codigo, codigo));
     if (!codigo) return;
+    ultimoEscaneado = p?.id || "";
     if (!p) {
       escInfo.innerHTML = `<p class="alerta">No existe un producto con código ${esc(codigo)}.</p>`;
       return;
@@ -113,6 +116,8 @@ export function renderInventario(vista) {
   let productos = [];
   let refrescar = () => {};
   let unsubMovs = null;
+  let escanearKardex = null; // solo mientras está abierta la pestaña Kárdex
+  let ultimoEscaneado = "";
 
   subtabs.innerHTML = SUBTABS.map((s) => `<button class="btn sec" data-s="${s.id}">${s.texto}</button>`).join("");
   subtabs.addEventListener("click", (e) => {
@@ -133,6 +138,7 @@ export function renderInventario(vista) {
     unsubMovs?.();
     unsubMovs = null;
     refrescar = () => {};
+    escanearKardex = null;
     panel.innerHTML = "";
     const paneles = {
       agregar: () => panelLista("Agregar inventario", "Agregar", abrirAgregar),
@@ -324,13 +330,21 @@ export function renderInventario(vista) {
       <div class="card" id="kx" style="overflow:auto"></div>`;
     const sel = panel.querySelector("#prod");
     const kx = panel.querySelector("#kx");
-    sel.addEventListener("change", async () => {
-      if (!sel.value) { kx.innerHTML = ""; return; }
-      kx.innerHTML = "Cargando…";
-      const snap = await getDocs(query(collection(db, "movimientos"), where("productoId", "==", sel.value)));
+    let pedido = 0;
+    const ver = async (id) => {
+      const n = ++pedido;
+      if (!id) { kx.innerHTML = ""; return; }
+      const p = productos.find((x) => x.id === id);
+      const titulo = `<h3 style="margin-top:0">${esc(p?.descripcion || "")}</h3>
+        <p>Código ${esc(p?.codigo || "—")} · Existencia actual <strong>${p?.existencia ?? 0}</strong>${p?.activo === false ? " · <span class=\"alerta\">En la papelera</span>" : ""}</p>`;
+      kx.innerHTML = `${titulo}Cargando…`;
+      let snap;
+      try { snap = await getDocs(query(collection(db, "movimientos"), where("productoId", "==", id))); }
+      catch { if (n === pedido) kx.innerHTML = `${titulo}<p class="alerta">No se pudieron leer los movimientos. Escanéalo otra vez.</p>`; return; }
+      if (n !== pedido) return; // ya escanearon otro
       const movs = snap.docs.map((d) => d.data())
         .sort((a, b) => (b.fecha?.toMillis?.() ?? 0) - (a.fecha?.toMillis?.() ?? 0));
-      kx.innerHTML = `<table><thead><tr><th>Fecha y hora</th><th>Tipo</th><th class="num">Cant.</th>
+      kx.innerHTML = `${titulo}<table><thead><tr><th>Fecha y hora</th><th>Tipo</th><th class="num">Cant.</th>
         <th class="num">Antes</th><th class="num">Después</th><th class="num">Costo prom.</th><th class="num">Precio</th><th class="num">Ganancia/u</th><th>Motivo</th></tr></thead>
         <tbody>${movs.map((m) => `<tr>
           <td>${esc(m.fechaTexto || "")}</td><td>${m.tipo}</td><td class="num">${m.sentido || ""}${m.cantidad ?? ""}</td>
@@ -339,7 +353,23 @@ export function renderInventario(vista) {
           <td class="num">${m.precioVenta != null ? formatoCOP(m.precioVenta) : ""}</td>
           <td class="num">${m.precioVenta != null && m.costoPromedio != null ? formatoCOP(gananciaUnitaria(m.precioVenta, m.costoPromedio)) : ""}</td>
           <td>${esc(m.motivo || m.nota || "")}</td></tr>`).join("") || `<tr><td colspan="9">Sin movimientos</td></tr>`}</tbody></table>`;
-    });
+    };
+    sel.addEventListener("change", () => ver(sel.value));
+    const elegir = (p) => { sel.value = p.activo !== false ? p.id : ""; ver(p.id); };
+    escanearKardex = (codigo) => {
+      if (!codigo) return;
+      const iguales = productos.filter((x) => mismoCodigo(x.codigo, codigo));
+      const p = iguales.find((x) => x.activo !== false) || iguales[0];
+      escInv.focus();
+      if (p) { ultimoEscaneado = p.id; elegir(p); return; }
+      pedido++; sel.value = "";
+      kx.innerHTML = `<p class="alerta">No existe un producto con código ${esc(codigo)}.</p>`;
+    };
+    // Al abrir la pestaña: si acababas de escanear un producto, sale de una vez; el cursor queda listo para escanear
+    escInfo.innerHTML = "";
+    const previo = productos.find((x) => x.id === ultimoEscaneado);
+    if (previo) elegir(previo);
+    escInv.focus();
   }
 
   activar("agregar");

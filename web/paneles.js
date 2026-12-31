@@ -2,7 +2,8 @@
 // reportes y kárdex. Todo se lee de Firestore en tiempo real, igual que en la PC.
 import { collection, doc, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { db, sesionLista } from "../renderer/firebase.js";
-import { hoyISO, rangoPeriodo } from "../renderer/util.js";
+import { hoyISO, rangoPeriodo, mismoCodigo } from "../renderer/util.js";
+import { escanear } from "./app.js";
 import { ORDENES, ordenar } from "../renderer/ordenProductos.js";
 import { devolverVenta } from "../renderer/devolucion.js";
 
@@ -437,7 +438,30 @@ function pintarReporte(cont, ventas) {
 
 // ---- Kárdex: movimientos de un producto (entradas, salidas, devoluciones y ajustes) ----
 function vistaKardex(cont) {
-  cont.innerHTML = `<select id="prod" style="margin-bottom:10px"><option value="">Elige un producto…</option></select><div id="lista"></div>`;
+  cont.innerHTML = `
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <input id="codKar" placeholder="Escanea o escribe el código" autocomplete="off" enterkeyhint="search" />
+      <button class="btn sec" id="camKar" title="Escanear con cámara" style="flex:0 0 auto;width:auto">📷</button>
+    </div>
+    <div id="video" hidden style="margin-bottom:10px"></div>
+    <select id="prod" style="margin-bottom:10px"><option value="">Elige un producto…</option></select><div id="lista"></div>`;
+  // Escanear (cámara o lector) muestra los movimientos de ese producto
+  const porCodigo = (codigo) => {
+    const p = productos.find((x) => mismoCodigo(x.codigo, codigo));
+    const sel = cont.querySelector("#prod");
+    sel.value = p?.id || "";
+    sel.dispatchEvent(new Event("change"));
+    if (!p) cont.querySelector("#lista").innerHTML = `<p class="vacio">No existe un producto con código ${esc(codigo)}.</p>`;
+  };
+  const cod = cont.querySelector("#codKar");
+  cod.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const v = cod.value.trim(); cod.value = "";
+    if (v) porCodigo(v);
+  });
+  cont.querySelector("#camKar").onclick = () => { cont.querySelector("#cerrarCam")?.click(); escanear(porCodigo); };
+  suscripciones.push(() => cont.querySelector("#cerrarCam")?.click());
   let productos = [];
   let parar = null;
   escuchar(collection(db, "productos"), (lista) => {
@@ -453,11 +477,12 @@ function vistaKardex(cont) {
     if (!id) { cont.querySelector("#lista").innerHTML = ""; return; }
     parar = onSnapshot(query(collection(db, "movimientos"), where("productoId", "==", id)), (s) => {
       const movs = s.docs.map((d) => d.data()).sort((a, b) => ms(b.fecha) - ms(a.fecha));
-      cont.querySelector("#lista").innerHTML = movs.map((m) => `
+      const p = productos.find((x) => x.id === id);
+      cont.querySelector("#lista").innerHTML = `<p style="margin:0 0 6px"><strong>${esc(p?.descripcion || "")}</strong><br><small>Existencia actual ${p?.existencia ?? 0}</small></p>` + (movs.map((m) => `
         <div class="pv-fila">
           <span><strong>${esc(m.tipo || "")}</strong> · ${esc(m.motivo || "")}<br><small>${esc(m.fechaTexto || "")}</small></span>
           <span style="text-align:right">${esc(m.sentido || "")}${m.cantidad ?? ""}<br><small>Queda ${m.existenciaResultante ?? "—"}</small></span>
-        </div>`).join("") || `<p class="vacio">Sin movimientos para este producto.</p>`;
+        </div>`).join("") || `<p class="vacio">Sin movimientos para este producto.</p>`);
     });
     suscripciones.push(() => parar?.());
   });

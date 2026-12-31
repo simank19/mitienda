@@ -345,7 +345,7 @@ function pintar() {
 }
 
 // Lector de códigos con la cámara. Usa ZXing, así funciona en la app de Android y en cualquier navegador.
-async function escanear(onCodigo) {
+export async function escanear(onCodigo) {
   if (!navigator.mediaDevices?.getUserMedia) {
     alert("Este equipo no tiene cámara disponible. Escribe el código.");
     return;
